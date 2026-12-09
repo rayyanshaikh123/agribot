@@ -59,6 +59,7 @@ class _DriveScreenState extends State<DriveScreen> {
   int _speed = 1;
 
   Timer? _driveTimer, _sensorTimer;
+  int _failures = 0; // consecutive status polls that could not reach the robot
   bool _alive = true;
 
   static const _storage = FlutterSecureStorage();
@@ -77,16 +78,27 @@ class _DriveScreenState extends State<DriveScreen> {
     });
   }
 
-  String? _robotIp() => context.read<BleController>().status?.ip ?? context.read<RobotController>().presence?.ip;
+  /// The robot's address: the heartbeat's (refreshed every few seconds) while the
+  /// robot is online, else the last one seen over Bluetooth. A stale Bluetooth
+  /// address after the robot changed networks gave "SocketException: Connection failed".
+  String? _robotIp() {
+    final presence = context.read<RobotController>().presence;
+    if (presence != null && presence.online && presence.ip != null) return presence.ip;
+    return context.read<BleController>().status?.ip ?? presence?.ip;
+  }
 
-  void _connect() {
+  /// Wi-Fi network the robot is on, so the screen can say which one the phone needs.
+  String? _robotSsid() => context.read<RobotController>().presence?.ssid ?? context.read<BleController>().status?.ssid;
+
+  void _connect({bool force = false}) {
     final ip = _robotIp();
-    if (ip == null || ip == _ip) {
+    if (ip == null || (ip == _ip && !force)) {
       setState(() {});
       return;
     }
     _pi?.close();
     _ip = ip;
+    _failures = 0;
     _pi = PiClient(ip);
     _cameraLoop(_pi!);
     _driveTimer?.cancel();
@@ -126,9 +138,15 @@ class _DriveScreenState extends State<DriveScreen> {
         _gamepad = results[1]['gamepad'] as String?;
         _driveSource = results[1]['source'] as String?;
         _reachable = true;
+        _failures = 0;
       });
     } catch (_) {
-      if (_alive) setState(() => _reachable = false);
+      if (_alive) {
+        setState(() {
+          _reachable = false;
+          _failures++;
+        });
+      }
     }
     // Separate request: older Pi software has no /arm and must not break driving.
     try {
@@ -306,19 +324,24 @@ class _DriveScreenState extends State<DriveScreen> {
     // Rebuild when the Pi's IP becomes known (BLE or heartbeat).
     context.watch<BleController>();
     context.watch<RobotController>();
-    if (_ip == null && _robotIp() != null) WidgetsBinding.instance.addPostFrameCallback((_) => _connect());
+    final resolved = _robotIp();
+    if (resolved != null && resolved != _ip) WidgetsBinding.instance.addPostFrameCallback((_) => _connect());
+    final unreachable = _pi != null && !_reachable && _failures >= 2;
 
     final badges = metricBadges(_sensorStatus);
+    String? fmt(double? v, String Function(double) f) => v == null ? null : f(v);
     final chips = [
-      (Icons.science_outlined, _reading('ph'), 'pH', badges['ph']),
-      (Icons.thermostat, _reading('temperature'), '°C', badges['temperature']),
-      (Icons.water_drop_outlined, _reading('humidity'), '%', badges['humidity']),
-      (Icons.umbrella_outlined, _reading('rainfall'), '%', badges['rainfall']),
+      (Icons.science_outlined, fmt(_reading('ph'), (v) => 'pH ${v.toStringAsFixed(1)}'), badges['ph']),
+      (Icons.thermostat, fmt(_reading('temperature'), (v) => '${v.toStringAsFixed(0)}°C'), badges['temperature']),
+      (Icons.water_drop_outlined, fmt(_reading('humidity'), (v) => '${v.toStringAsFixed(0)}%'), badges['humidity']),
+      (Icons.umbrella_outlined, fmt(_reading('rainfall'), (v) => v >= 50 ? 'Wet' : 'Dry'), badges['rainfall']),
     ];
     final notice = sensorNotice(_sensorStatus);
     final (statusText, tone) = _ip == null
         ? ('Robot IP unknown', PillTone.bad)
-        : !_reachable
+        : unreachable
+            ? ('Not reachable', PillTone.bad)
+            : !_reachable
             ? ('Connecting to $_ip…', PillTone.warn)
             : _driveBlocked != null
                 ? ('Drive refused', PillTone.warn)
@@ -326,7 +349,9 @@ class _DriveScreenState extends State<DriveScreen> {
                     ? ('Controller driving', PillTone.good)
                     : ('Connected', PillTone.good);
     final width = MediaQuery.sizeOf(context).width;
-    final stickSize = math.min(168.0, width * 0.42);
+    // Drive card = screen minus margins and the arm card; stick shares it with STOP.
+    final driveWidth = width - 32 - (_pi != null ? _armWidth + 10 : 0);
+    final stickSize = math.max(110.0, math.min(170.0, driveWidth - 24 - 76 - 12));
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -384,7 +409,7 @@ class _DriveScreenState extends State<DriveScreen> {
                 ]),
                 const SizedBox(height: 12),
                 Row(children: [
-                  for (final (icon, value, unit, badge) in chips) ...[
+                  for (final (icon, text, badge) in chips) ...[
                     Expanded(
                       child: _Glass(
                         radius: 16,
@@ -395,9 +420,7 @@ class _DriveScreenState extends State<DriveScreen> {
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                                value == null
-                                    ? '—'
-                                    : '${unit == 'pH' ? 'pH ${value.toStringAsFixed(1)}' : '${value.toStringAsFixed(0)}$unit'}${badge == null ? '' : '*'}',
+                                text == null ? '—' : '$text${badge == null ? '' : '*'}',
                                 maxLines: 1,
                                 style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
                               ),
@@ -422,66 +445,16 @@ class _DriveScreenState extends State<DriveScreen> {
                   _GlassNote(icon: Icons.sports_esports, text: _gamepad!),
                 ],
                 const Spacer(),
-                if (_pi != null) ...[
-                  _armPanel(),
+                if (unreachable) ...[
+                  _connectionCard(),
                   const SizedBox(height: 12),
                 ],
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Joystick(
-                    size: stickSize,
-                    enabled: _pi != null,
-                    onChanged: (v) {
-                      if (_stick == Offset.zero && v != Offset.zero) HapticFeedback.selectionClick();
-                      setState(() => _stick = v);
-                      if (v == Offset.zero) _sentZero = false; // make sure the release reaches the Pi
-                    },
-                  ),
-                  const Spacer(),
-                  Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    _Glass(
-                      radius: 20,
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          for (var i = _speeds.length - 1; i >= 0; i--)
-                            GestureDetector(
-                              onTap: () => setState(() => _speed = i),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                width: 76,
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(color: i == _speed ? AgriColors.mint : Colors.transparent, borderRadius: BorderRadius.circular(16)),
-                                child: Text(
-                                  _speeds[i].$1,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: i == _speed ? AgriColors.forest : Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
-                                ),
-                              ),
-                            ),
-                        ]),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Semantics(
-                      button: true,
-                      label: 'Stop wheels',
-                      child: GestureDetector(
-                        onTap: _emergencyStop,
-                        child: Container(
-                          width: 84,
-                          height: 84,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: AgriColors.error,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 3),
-                            boxShadow: kStrongShadow,
-                          ),
-                          child: const Text('STOP', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                        ),
-                      ),
-                    ),
-                  ]),
+                  Expanded(child: _driveCard(stickSize)),
+                  if (_pi != null) ...[
+                    const SizedBox(width: 10),
+                    SizedBox(width: _armWidth, child: _armCard()),
+                  ],
                 ]),
               ]),
             ),
@@ -491,40 +464,156 @@ class _DriveScreenState extends State<DriveScreen> {
     );
   }
 
-  /// Frosted arm bar: status line, then Up / Down (hold) and Retract.
-  Widget _armPanel() {
-    final state = _armState;
+  static const _armWidth = 100.0;
+
+  /// Shown when the robot has a known address but does not answer: the phone is
+  /// usually on another network (scans still work because they go through the cloud).
+  Widget _connectionCard() {
+    final ssid = _robotSsid();
     return _Glass(
       radius: 22,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 6, 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Icon(Icons.precision_manufacturing_outlined, size: 18, color: AgriColors.mint),
-            const SizedBox(width: 8),
-            const Text('Arm', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
-            const SizedBox(width: 10),
-            Expanded(child: Align(alignment: Alignment.centerLeft, child: StatusPill(state.message, tone: state.tone, dark: true))),
-            IconButton(
-              tooltip: _armToken.isEmpty ? 'Add arm token' : 'Change arm token',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.key_outlined, size: 20, color: state.needsToken ? AgriColors.warning : AgriColors.textOnDarkMuted),
-              onPressed: _editArmToken,
-            ),
-          ]),
-          if (_arm != null) ...[
-            const SizedBox(height: 6),
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Row(children: [
+          const Icon(Icons.wifi_off, color: AgriColors.warning, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text("Can't reach AgriBot at $_ip", style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(
+                ssid == null
+                    ? 'Driving needs this phone on the same Wi-Fi as the robot.'
+                    : 'Join "$ssid" on this phone: driving and the live camera need the same Wi-Fi as the robot.',
+                style: const TextStyle(color: AgriColors.textOnDarkMuted, fontSize: 11, height: 1.35),
+              ),
+            ]),
+          ),
+          TextButton(
+            onPressed: () => _connect(force: true),
+            child: const Text('Retry', style: TextStyle(color: AgriColors.mint, fontWeight: FontWeight.w800)),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// Wheels only: joystick, speed and STOP. Independent of the arm card.
+  Widget _driveCard(double stickSize) => _Glass(
+        radius: 24,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Row(children: [
+              Icon(Icons.open_with, size: 18, color: AgriColors.mint),
+              SizedBox(width: 8),
+              Text('Drive', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+            ]),
+            const SizedBox(height: 8),
             Row(children: [
-              Expanded(child: _holdButton('up', 'Up', Icons.keyboard_arrow_up, state.canNudge)),
-              const SizedBox(width: 6),
-              Expanded(child: _holdButton('down', 'Down', Icons.keyboard_arrow_down, state.canNudge)),
-              const SizedBox(width: 6),
-              if (state.canRetract) ...[
-                Expanded(child: _actionButton('Retract', Icons.u_turn_left, _retract, enabled: true)),
-                const SizedBox(width: 6),
+              for (var i = 0; i < _speeds.length; i++) ...[
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _speed = i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      decoration: BoxDecoration(
+                        color: i == _speed ? AgriColors.mint : Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _speeds[i].$1,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: i == _speed ? AgriColors.forest : Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                ),
+                if (i < _speeds.length - 1) const SizedBox(width: 6),
               ],
             ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Joystick(
+                size: stickSize,
+                enabled: _pi != null,
+                onChanged: (v) {
+                  if (_stick == Offset.zero && v != Offset.zero) HapticFeedback.selectionClick();
+                  setState(() => _stick = v);
+                  if (v == Offset.zero) _sentZero = false; // make sure the release reaches the Pi
+                },
+              ),
+              const Spacer(),
+              Semantics(
+                button: true,
+                label: 'Stop wheels',
+                child: GestureDetector(
+                  onTap: _emergencyStop,
+                  child: Container(
+                    width: 76,
+                    height: 76,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AgriColors.error,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 3),
+                      boxShadow: kStrongShadow,
+                    ),
+                    child: const Text('STOP', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                  ),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      );
+
+  /// pH-probe arm only: Up / Down (hold) and Retract. Independent of the wheels.
+  Widget _armCard() {
+    final state = _armState;
+    final toneColor = switch (state.tone) {
+      PillTone.good => AgriColors.mintStrong,
+      PillTone.bad => AgriColors.error,
+      PillTone.warn => AgriColors.warning,
+      _ => AgriColors.textOnDarkMuted,
+    };
+    return _Glass(
+      radius: 24,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.precision_manufacturing_outlined, size: 16, color: AgriColors.mint),
+            const SizedBox(width: 4),
+            const Expanded(child: Text('Arm', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800))),
+            Semantics(
+              button: true,
+              label: _armToken.isEmpty ? 'Add arm token' : 'Change arm token',
+              child: GestureDetector(
+                onTap: _editArmToken,
+                child: Icon(Icons.key_outlined, size: 18, color: state.needsToken ? AgriColors.warning : AgriColors.textOnDarkMuted),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          if (_arm != null) ...[
+            _holdButton('up', 'Up', Icons.keyboard_arrow_up, state.canNudge),
+            const SizedBox(height: 6),
+            _holdButton('down', 'Down', Icons.keyboard_arrow_down, state.canNudge),
+            if (state.canRetract) ...[
+              const SizedBox(height: 6),
+              _actionButton('Retract', Icons.u_turn_left, _retract, enabled: true),
+            ],
+            const SizedBox(height: 8),
           ],
+          Text(
+            state.message,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: toneColor, fontSize: 10, height: 1.3, fontWeight: FontWeight.w700),
+          ),
         ]),
       ),
     );

@@ -101,6 +101,89 @@ class WifiManager:
         self._networks_at = time.time()
         return self._networks
 
+    def _visible_security(self, ssid):
+        """SECURITY column for a visible SSID (e.g. "WPA2", "WPA3", "--"), or None if not seen."""
+        try:
+            out = self._nmcli("-t", "-f", "SSID,SECURITY", "device", "wifi", "list", timeout=15)
+        except Exception:
+            return None
+        for line in out.splitlines():
+            name, security = (_split_terse(line) + ["", ""])[:2]
+            if name == ssid:
+                return security
+        return None
+
+    def _profiles_for(self, ssid):
+        """Names of saved Wi-Fi profiles for this SSID (stale ones break `wifi connect`)."""
+        names = []
+        try:
+            for line in self._nmcli("-t", "-f", "NAME,TYPE", "connection", "show").splitlines():
+                name, kind = (_split_terse(line) + ["", ""])[:2]
+                if kind != "802-11-wireless":
+                    continue
+                if name == ssid or self._nmcli("-g", "802-11-wireless.ssid", "connection", "show", name).strip() == ssid:
+                    names.append(name)
+        except Exception:
+            pass
+        return names
+
+    @staticmethod
+    def key_mgmt(security, password):
+        """NetworkManager key-mgmt for a network: None (open), "sae" (WPA3-only) or "wpa-psk"."""
+        if not password:
+            return None
+        security = security or ""
+        if "WPA3" in security and "WPA2" not in security and "WPA1" not in security:
+            return "sae"
+        return "wpa-psk"
+
+    def _connect(self, ssid, password):
+        """Create a fresh profile with explicit security and bring it up.
+
+        `nmcli device wifi connect` fails with "802-11-wireless-security.key-mgmt:
+        property is missing" when the network is not in the latest scan (a phone
+        hotspot that is still starting) or an old profile for the SSID exists, so
+        the security settings are written explicitly instead of being inferred."""
+        if password and not 8 <= len(password) <= 63:
+            raise RuntimeError("Wi-Fi password must be 8-63 characters.")
+        try:
+            self._nmcli("device", "wifi", "rescan", "ifname", self.interface, timeout=15)
+            time.sleep(3)
+        except Exception:
+            pass
+        security = self._visible_security(ssid)
+        for name in self._profiles_for(ssid):
+            try:
+                self._nmcli("connection", "delete", "id", name)
+            except Exception:
+                pass
+        args = ["connection", "add", "type", "wifi", "ifname", self.interface, "con-name", ssid, "ssid", ssid,
+                "connection.autoconnect", "yes"]
+        mgmt = self.key_mgmt(security, password)
+        if mgmt:
+            args += ["wifi-sec.key-mgmt", mgmt, "wifi-sec.psk", password]
+        if security is None:
+            args += ["802-11-wireless.hidden", "yes"]  # not in the scan yet: probe for it directly
+        self._nmcli(*args)
+        error = None
+        for attempt in range(3):
+            try:
+                self._nmcli("connection", "up", "id", ssid, "ifname", self.interface, timeout=60)
+                return
+            except Exception as exc:
+                error = exc
+                if "Secrets were required" in str(exc) or "password" in str(exc).lower():
+                    break  # wrong password: retrying will not help
+                time.sleep(5)
+        try:
+            self._nmcli("connection", "delete", "id", ssid)  # do not leave a broken profile behind
+        except Exception:
+            pass
+        message = str(error)
+        if "Secrets were required" in message:
+            message = "Wrong Wi-Fi password."
+        raise RuntimeError(message)
+
     def connect_async(self, ssid, password, on_done=None):
         """Start connecting in a background thread; poll status() for progress."""
         with self._lock:
@@ -111,16 +194,7 @@ class WifiManager:
             try:
                 if not self.available:
                     raise RuntimeError("nmcli is not installed on this device.")
-                args = ["device", "wifi", "connect", ssid, "ifname", self.interface]
-                if password:
-                    args += ["password", password]
-                # Rescan first so freshly enabled hotspots are visible.
-                try:
-                    self._nmcli("device", "wifi", "rescan", "ifname", self.interface, timeout=15)
-                    time.sleep(3)
-                except Exception:
-                    pass
-                self._nmcli(*args, timeout=60)
+                self._connect(ssid, password)
             except Exception as exc:
                 error = str(exc)
             with self._lock:
