@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('parses dashboard payload from the backend', () {
     final d = DashboardData.fromJson({
-      'sensors': {'soilMoisture': 25, 'temperature': 36.5, 'humidity': 60, 'rainfall': 0, 'ph': null},
+      'sensors': {'temperature': 36.5, 'humidity': 60, 'rainfall': 0, 'ph': null},
       'robot': {'status': 'online', 'lastUpdated': '2026-10-01T08:49:30.637Z'},
       'location': {'latitude': 19.04, 'longitude': 72.87},
     });
-    expect(d.sensors.soilMoisture, 25);
+    expect(d.sensors.temperature, 36.5);
     expect(d.sensors.ph, isNull);
     expect(d.lastUpdated, isNotNull);
   });
@@ -38,11 +38,11 @@ void main() {
     expect(p.ssid, 'Farm');
   });
 
-  test('insights flag dry soil, heat and disease', () {
-    final s = SensorData(soilMoisture: 20, temperature: 37, humidity: 50, rainfall: 0);
+  test('insights flag acidic soil, heat and disease', () {
+    final s = SensorData(temperature: 37, humidity: 50, rainfall: 0, ph: 5.0);
     final scan = CropScan(id: 'x', status: 'disease', label: 'Early Blight', confidence: 0.7, detections: const []);
     final titles = buildInsights(s, scan).map((i) => i.title).toList();
-    expect(titles, containsAll(['Early Blight detected', 'Soil is dry', 'Heat stress risk']));
+    expect(titles, containsAll(['Early Blight detected', 'Soil is acidic', 'Heat stress risk']));
   });
 
   test('formats numbers', () {

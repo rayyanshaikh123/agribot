@@ -128,7 +128,7 @@ class PhProbe:
             "at": now_iso(),
         }
 
-    def measure(self, count, interval=1.0, abort=None, method="arm"):
+    def measure(self, count, interval=1.0, abort=None, method="arm", log=True):
         """Take several readings and keep the median as the probe measurement.
 
         method: "arm" (commissioned arm workflow) or "manual" (probe placed by hand)."""
@@ -171,7 +171,9 @@ class PhProbe:
         }
         with self._lock:
             self._last = result
-        if self.calibrated:
+        if not log:
+            pass
+        elif self.calibrated:
             print(f"[ph] Measured pH {ph} ({mv:.0f} mV, {method}){' REJECTED: ' + '; '.join(warnings) if warnings else ''}")
         else:
             estimate = result["estimate"]

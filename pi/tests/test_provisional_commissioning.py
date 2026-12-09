@@ -49,7 +49,7 @@ class UncalibratedPhTests(unittest.TestCase):
         self.assertIsNone(live["estimate"])  # no documented formula configured -> none invented
         self.assertEqual(live["label"], "uncalibrated")
 
-    def test_provisional_estimate_is_labelled_and_not_published(self):
+    def test_provisional_estimate_is_labelled_and_published_as_uncalibrated(self):
         link = FakeLink(FakeFirmware(ph_mv=2330))
         cfg = make_config(PROVISIONAL)
         probe = PhProbe(cfg, link)
@@ -60,10 +60,12 @@ class UncalibratedPhTests(unittest.TestCase):
         self.assertEqual((result["label"], result["method"]), ("uncalibrated", "manual"))
         h = hub(PROVISIONAL, link, probe)
         data = h.read_all()
-        self.assertIsNone(data["sensors"]["ph"])  # app/backend never see the estimate
-        self.assertEqual(data["status"]["ph"], "uncalibrated")
+        self.assertAlmostEqual(data["sensors"]["ph"], 8.0, places=1)  # the estimate, ...
+        self.assertEqual(data["status"]["ph"], "uncalibrated")  # ... always labelled as such
         self.assertIn("uncalibrated", data["sources"]["ph"])
-        self.assertIsNone(h.publish_payload()[0]["ph"])
+        sensors, labels, _ = h.publish_payload()
+        self.assertAlmostEqual(sensors["ph"], 8.0, places=1)
+        self.assertEqual(labels["ph"], "uncalibrated")
 
     def test_disconnected_or_invalid_sensor_reports_null(self):
         for fw in (FakeFirmware(ph_mv=4), FakeFirmware(ph_mv=3150)):
@@ -186,8 +188,9 @@ class SoilPreparationTests(unittest.TestCase):
         self.assertIn("no soil sensor installed", reading["source"])
 
         no_placeholder = hub({"SOIL_PLACEHOLDER_PERCENT": "none"}, None, None)
-        self.assertEqual(no_placeholder.read_all()["status"]["soilMoisture"], "not_installed")
-        self.assertIsNone(no_placeholder.read_all()["sensors"]["soilMoisture"])
+        self.assertEqual(no_placeholder.read_all()["readings"]["soil"]["status"], "not_installed")
+        self.assertNotIn("soilMoisture", no_placeholder.read_all()["sensors"])  # SOIL_SENSOR=none: field left out
+        self.assertFalse(any("soil" in b for b in no_placeholder.publish_payload()[2]))
 
         offline = hub({"SOIL_SENSOR": "esp32", "SOIL_PLACEHOLDER_PERCENT": "none"}, FakeLink(connected=False), None)
         self.assertEqual(offline.read_all()["status"]["soilMoisture"], "unavailable")
@@ -199,7 +202,7 @@ class SoilPreparationTests(unittest.TestCase):
         self.assertIn("error", reading["source"])
 
         simulated = SensorHub(make_config({"SIMULATE_SENSORS": "true"}))
-        self.assertEqual(simulated.read_all()["status"]["soilMoisture"], "simulated")
+        self.assertEqual(simulated.read_all()["readings"]["soil"]["status"], "simulated")
 
     def test_digital_without_pin_is_reported(self):
         cfg = make_config({"SOIL_SENSOR": "digital"})

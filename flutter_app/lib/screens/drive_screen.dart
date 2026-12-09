@@ -196,7 +196,7 @@ class _DriveScreenState extends State<DriveScreen> {
     return switch (key) {
       'temperature' => s?.temperature,
       'humidity' => s?.humidity,
-      'soilMoisture' => s?.soilMoisture,
+      'ph' => s?.ph,
       'rainfall' => s?.rainfall,
       _ => null,
     };
@@ -310,9 +310,9 @@ class _DriveScreenState extends State<DriveScreen> {
 
     final badges = metricBadges(_sensorStatus);
     final chips = [
+      (Icons.science_outlined, _reading('ph'), 'pH', badges['ph']),
       (Icons.thermostat, _reading('temperature'), '°C', badges['temperature']),
       (Icons.water_drop_outlined, _reading('humidity'), '%', badges['humidity']),
-      (Icons.grass, _reading('soilMoisture'), '%', badges['soilMoisture']),
       (Icons.umbrella_outlined, _reading('rainfall'), '%', badges['rainfall']),
     ];
     final notice = sensorNotice(_sensorStatus);
@@ -395,7 +395,9 @@ class _DriveScreenState extends State<DriveScreen> {
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                                value == null ? '—' : '${value.toStringAsFixed(0)}$unit${badge == null ? '' : '*'}',
+                                value == null
+                                    ? '—'
+                                    : '${unit == 'pH' ? 'pH ${value.toStringAsFixed(1)}' : '${value.toStringAsFixed(0)}$unit'}${badge == null ? '' : '*'}',
                                 maxLines: 1,
                                 style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
                               ),

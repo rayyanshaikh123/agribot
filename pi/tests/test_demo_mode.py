@@ -142,8 +142,8 @@ class DemoServiceTests(unittest.TestCase):
         bot, (path, body) = self._published(DEMO)
         self.assertEqual(path, "/api/robot/data")
         self.assertEqual(set(body), {"sensors", "robot", "location"})
-        self.assertEqual(set(body["sensors"]), {"soilMoisture", "temperature", "humidity", "rainfall", "ph"})
-        for key in ("soilMoisture", "temperature", "humidity", "rainfall"):
+        self.assertEqual(set(body["sensors"]), {"temperature", "humidity", "rainfall", "ph"})
+        for key in ("temperature", "humidity", "rainfall"):
             self.assertIsInstance(body["sensors"][key], (int, float))  # backend validation
         self.assertIsNone(body["sensors"]["ph"])
         self.assertEqual(body["robot"]["status"], DEMO_ROBOT_STATUS)  # stored in MongoDB with the reading

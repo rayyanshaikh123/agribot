@@ -85,7 +85,7 @@ class HttpApiTests(unittest.TestCase):
         status, body = self.json_call("GET", "/sensors")
         self.assertEqual(status, 200)
         sensors = body["data"]["sensors"]
-        self.assertEqual(set(sensors), {"soilMoisture", "temperature", "humidity", "rainfall", "ph"})
+        self.assertEqual(set(sensors), {"temperature", "humidity", "rainfall", "ph"})
         for value in sensors.values():
             self.assertTrue(value is None or isinstance(value, (int, float)))
         self.assertIn("sources", body["data"])

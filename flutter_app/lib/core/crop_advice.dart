@@ -38,14 +38,6 @@ List<Insight> buildInsights(SensorData? s, CropScan? scan) {
     out.add(const Insight(InsightTone.good, Icons.eco, 'Crop looks healthy', 'The latest camera scan found no disease.'));
   }
   if (s == null) return out;
-  final m = s.soilMoisture.round();
-  if (s.soilMoisture < 30) {
-    out.add(Insight(InsightTone.alert, Icons.water_drop, 'Soil is dry', 'Moisture is $m%. Irrigate today.'));
-  } else if (s.soilMoisture > 80) {
-    out.add(const Insight(InsightTone.watch, Icons.water_drop, 'Soil is saturated', 'Pause irrigation to avoid root rot.'));
-  } else {
-    out.add(Insight(InsightTone.good, Icons.water_drop, 'Moisture on target', '$m% is within the 30–80% range.'));
-  }
   if (s.temperature > 35) out.add(const Insight(InsightTone.alert, Icons.thermostat, 'Heat stress risk', 'Water early morning and consider shade netting.'));
   if (s.temperature < 10) out.add(const Insight(InsightTone.watch, Icons.thermostat, 'Cold night ahead', 'Protect seedlings from low temperatures.'));
   if (s.humidity > 80 && s.temperature >= 15 && s.temperature <= 30) {

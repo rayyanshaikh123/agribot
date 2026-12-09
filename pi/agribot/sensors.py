@@ -39,6 +39,15 @@ ACTIONABLE_STATUSES = {"ok", "stale"}
 OWN_GPIO_CONSUMERS = {"lg", "lgpio", "gpiozero", "agribot", "dht11"}
 
 
+def _ph_value(reading):
+    """Calibrated pH, else the provisional estimate (labelled "uncalibrated" by its status), else None."""
+    if reading.get("status") == "ok":
+        return reading.get("value")
+    if reading.get("status") == "uncalibrated":
+        return reading.get("estimate")
+    return None
+
+
 def now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -158,6 +167,11 @@ def _validate_dht(temperature, humidity):
 
 
 class SensorHub:
+    @property
+    def has_soil(self):
+        """False with SOIL_SENSOR=none: soil moisture is left out of readings entirely."""
+        return self.cfg.soil_sensor != "none"
+
     def __init__(self, config, ph=None, link=None):
         self.cfg = config
         self.ph = ph  # agribot.ph.PhProbe (optional)
@@ -181,11 +195,7 @@ class SensorHub:
         if not self.simulated:
             self._open_hardware()
         if config.soil_sensor == "none":
-            if config.soil_placeholder is not None:
-                print(f"[sensors] Soil moisture: no sensor installed. The backend receives a PLACEHOLDER of "
-                      f"{config.soil_placeholder:g} % (labelled 'placeholder'; not a measurement)", flush=True)
-            else:
-                print("[sensors] Soil moisture: no sensor installed and no placeholder; readings will not be published", flush=True)
+            print("[sensors] Soil moisture: no sensor installed (SOIL_SENSOR=none); left out of readings", flush=True)
         self.poll()  # first values before the loop starts
 
     # --- setup ----------------------------------------------------------------
@@ -414,16 +424,20 @@ class SensorHub:
     def read_all(self):
         snap = self.snapshot()
         climate, rain, soil, ph = snap["dht22"], snap["rainfall"], snap["soil"], snap["ph"]
+        sensors = {
+            "temperature": climate["temperatureC"],
+            "humidity": climate["humidity"],
+            "rainfall": rain["percent"],
+            "ph": _ph_value(ph),
+        }
+        sources = {"dht22": climate["source"], "rainfall": rain["source"], "ph": ph["source"]}
+        status = {"dht22": climate["status"], "rainfall": rain["status"], "ph": ph["status"]}
+        if self.has_soil:
+            sensors["soilMoisture"], sources["soilMoisture"], status["soilMoisture"] = soil["percent"], soil["source"], soil["status"]
         return {
-            "sensors": {
-                "soilMoisture": soil["percent"],
-                "temperature": climate["temperatureC"],
-                "humidity": climate["humidity"],
-                "rainfall": rain["percent"],
-                "ph": ph.get("value"),
-            },
-            "sources": {"soilMoisture": soil["source"], "dht22": climate["source"], "rainfall": rain["source"], "ph": ph["source"]},
-            "status": {"soilMoisture": soil["status"], "dht22": climate["status"], "rainfall": rain["status"], "ph": ph["status"]},
+            "sensors": sensors,
+            "sources": sources,
+            "status": status,
             "readings": snap,
             "demoMode": self.demo is not None,
             "timestamp": now_iso(),
@@ -432,10 +446,12 @@ class SensorHub:
     def publish_payload(self):
         """Sensor block for POST /api/robot/data, plus reasons it cannot be sent.
 
-        The backend requires numbers for soilMoisture, temperature, humidity and
-        rainfall (pH may be null). A field is only filled from a real reading
-        (ok/stale), an explicit SIMULATE_SENSORS=true run, or the configured soil
-        placeholder; otherwise the publish is blocked rather than invented."""
+        The backend requires numbers for temperature, humidity and rainfall; pH
+        may be null and soilMoisture is only sent when a soil sensor is
+        configured (SOIL_SENSOR != none). A field is only filled from a real
+        reading (ok/stale), an explicit SIMULATE_SENSORS=true run, or the
+        configured soil placeholder; otherwise the publish is blocked. pH is the
+        calibrated value, or the provisional estimate labelled "uncalibrated"."""
         allowed = {"ok", "stale", "simulated"}
         snap = self.snapshot()
         climate, rain, soil, ph = snap["dht22"], snap["rainfall"], snap["soil"], snap["ph"]
@@ -444,16 +460,17 @@ class SensorHub:
             blockers.append(f"temperature/humidity {climate['status']}: {climate.get('error') or 'no reading'}")
         if rain["status"] not in allowed:
             blockers.append(f"rain {rain['status']}: {rain.get('error') or 'no reading'}")
-        if soil["status"] not in allowed | {"placeholder"}:
+        if self.has_soil and soil["status"] not in allowed | {"placeholder"}:
             blockers.append(f"soil moisture {soil['status']} and no SOIL_PLACEHOLDER_PERCENT set")
         sensors = {
-            "soilMoisture": soil["percent"],
             "temperature": climate["temperatureC"],
             "humidity": climate["humidity"],
             "rainfall": rain["percent"],
-            "ph": ph.get("value") if ph["status"] == "ok" else None,  # calibrated only
+            "ph": _ph_value(ph),
         }
-        labels = {"soilMoisture": soil["status"], "dht22": climate["status"], "rainfall": rain["status"], "ph": ph["status"]}
+        labels = {"dht22": climate["status"], "rainfall": rain["status"], "ph": ph["status"]}
+        if self.has_soil:
+            sensors["soilMoisture"], labels["soilMoisture"] = soil["percent"], soil["status"]
         return sensors, labels, blockers
 
     def close(self):

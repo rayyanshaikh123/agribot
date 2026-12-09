@@ -87,15 +87,15 @@ void main() {
   });
 
   group('sensor labels', () {
-    const demo = {'soilMoisture': 'placeholder', 'dht22': 'simulated', 'rainfall': 'ok', 'ph': 'disabled'};
+    const demo = {'dht22': 'simulated', 'rainfall': 'ok', 'ph': 'uncalibrated'};
 
     test('badges mark simulated, placeholder and uncalibrated values only', () {
       final badges = metricBadges(demo);
       expect(badges['temperature'], 'Simulated');
       expect(badges['humidity'], 'Simulated');
-      expect(badges['soilMoisture'], 'Placeholder');
+      expect(badges.containsKey('soilMoisture'), isFalse);
       expect(badges['rainfall'], isNull);
-      expect(badges['ph'], isNull);
+      expect(badges['ph'], 'Uncalibrated');
       expect(readingBadge('uncalibrated'), 'Uncalibrated');
       expect(readingBadge('ok'), isNull);
       expect(readingBadge('stale'), isNull);
@@ -105,8 +105,8 @@ void main() {
     test('notice explains demo data and is absent for real readings', () {
       final notice = sensorNotice(demo)!;
       expect(notice, contains('simulated'));
-      expect(notice, contains('placeholder'));
-      expect(sensorNotice({'soilMoisture': 'ok', 'dht22': 'ok', 'rainfall': 'ok'}), isNull);
+      expect(notice, contains('pH is an uncalibrated estimate'));
+      expect(sensorNotice({'dht22': 'ok', 'rainfall': 'ok', 'ph': 'ok'}), isNull);
       expect(sensorNotice(const {}), isNull);
     });
 

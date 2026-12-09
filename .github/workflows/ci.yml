@@ -60,10 +60,10 @@ jobs:
             -d '{"email":"ci@example.com","password":"test-password-123"}' \
             http://127.0.0.1:5000/api/auth/login | jq -er '.token')
           curl --fail --silent -H "x-robot-key: $ROBOT_INGEST_KEY" -H 'Content-Type: application/json' \
-            -d '{"sensors":{"soilMoisture":48,"temperature":29,"humidity":64,"rainfall":0},"robot":{"status":"online"},"location":{"latitude":19.04,"longitude":72.87}}' \
+            -d '{"sensors":{"temperature":29,"humidity":64,"rainfall":0,"ph":6.8},"robot":{"status":"online"},"location":{"latitude":19.04,"longitude":72.87}}' \
             http://127.0.0.1:5000/api/robot/data | jq -e '.success == true'
           curl --fail --silent -H "Authorization: Bearer $token" \
-            http://127.0.0.1:5000/api/robot/dashboard | jq -e '.data.sensors.soilMoisture == 48'
+            http://127.0.0.1:5000/api/robot/dashboard | jq -e '.data.sensors.ph == 6.8 and .data.sensors.soilMoisture == null'
 
   website:
     runs-on: ubuntu-latest

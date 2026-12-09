@@ -4,7 +4,7 @@
 /// as `sensorStatus` in its heartbeat): ok / stale = measured; simulated =
 /// SENSOR_DEMO_MODE or SIMULATE_SENSORS data; placeholder = stand-in value for a
 /// sensor that is not installed; uncalibrated = pH voltage without calibration.
-/// Keys: soilMoisture, dht22 (temperature + humidity), rainfall, ph.
+/// Keys: dht22 (temperature + humidity), rainfall, ph.
 library;
 
 /// Small badge for a metric, or null when the value is a measurement or the
@@ -20,7 +20,6 @@ String? readingBadge(String? status) => switch (status) {
 Map<String, String?> metricBadges(Map<String, String> status) => {
       'temperature': readingBadge(status['dht22']),
       'humidity': readingBadge(status['dht22']),
-      'soilMoisture': readingBadge(status['soilMoisture']),
       'rainfall': readingBadge(status['rainfall']),
       'ph': readingBadge(status['ph']),
     };
@@ -30,8 +29,7 @@ String? sensorNotice(Map<String, String> status) {
   final parts = <String>[];
   if (status['dht22'] == 'simulated') parts.add('Temperature and humidity are simulated (demo mode), not measured.');
   if (status['rainfall'] == 'simulated') parts.add('Rain is simulated.');
-  if (status['soilMoisture'] == 'simulated') parts.add('Soil moisture is simulated.');
-  if (status['soilMoisture'] == 'placeholder') parts.add('Soil moisture is a placeholder: no sensor is installed.');
+  if (status['ph'] == 'uncalibrated') parts.add('Soil pH is an uncalibrated estimate.');
   return parts.isEmpty ? null : parts.join(' ');
 }
 

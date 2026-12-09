@@ -138,13 +138,11 @@ class _FieldScreenState extends State<FieldScreen> {
                       scrollDirection: Axis.horizontal,
                       clipBehavior: Clip.none,
                       children: [
-                        MetricChip(icon: Icons.water_drop, label: 'Moisture', value: round1(s.soilMoisture), unit: '%', badge: badges['soilMoisture']),
+                        MetricChip(icon: Icons.science, label: 'Soil pH', value: s.ph == null ? '—' : s.ph!.toStringAsFixed(1), badge: badges['ph']),
                         const SizedBox(width: 10),
                         MetricChip(icon: Icons.thermostat, label: 'Temperature', value: round1(s.temperature), unit: '°C', badge: badges['temperature']),
                         const SizedBox(width: 10),
                         MetricChip(icon: Icons.cloud, label: 'Humidity', value: round1(s.humidity), unit: '%', badge: badges['humidity']),
-                        const SizedBox(width: 10),
-                        MetricChip(icon: Icons.science, label: 'Acidity', value: s.ph == null ? '—' : 'pH ${s.ph!.toStringAsFixed(1)}', badge: badges['ph']),
                         const SizedBox(width: 10),
                         MetricChip(icon: Icons.umbrella, label: 'Rain', value: s.rainfall >= 50 ? 'Wet' : 'Dry', badge: badges['rainfall']),
                       ],
@@ -252,7 +250,7 @@ class _Analysis extends StatelessWidget {
 }
 
 const _metrics = {
-  'soilMoisture': ('Soil moisture', '%', Icons.water_drop),
+  'ph': ('Soil pH', '', Icons.science),
   'temperature': ('Temperature', '°C', Icons.thermostat),
   'humidity': ('Humidity', '%', Icons.cloud),
 };
@@ -267,7 +265,7 @@ class TrendCard extends StatefulWidget {
 
 class _TrendCardState extends State<TrendCard> {
   HistoryRange _range = HistoryRange.day;
-  String _metric = 'soilMoisture';
+  String _metric = 'temperature';
   List<HistoryPoint> _points = [];
   bool _loading = true;
   DateTime? _lastFetch;

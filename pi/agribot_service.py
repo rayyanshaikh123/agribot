@@ -242,9 +242,19 @@ class AgriBot:
                 self._internet_checked = time.time()
             self.stop.wait(self.cfg.heartbeat_interval)
 
+    def refresh_ph(self):
+        """Read the probe now so pH stays current (skipped while the arm owns it)."""
+        if self.cfg.ph_source != "esp32" or not self.esp32.connected or self.arm.operation:
+            return
+        try:
+            self.ph.measure(3, interval=0.3, method="auto", log=False)
+        except Exception as error:
+            print(f"[ph] Periodic read failed: {error}")
+
     def _publisher(self):
         last_message = None
         while not self.stop.is_set():
+            self.refresh_ph()
             if self.backend.configured:
                 try:
                     self.publish_reading()

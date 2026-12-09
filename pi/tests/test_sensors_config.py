@@ -159,8 +159,8 @@ class SensorTests(unittest.TestCase):
         self.assertFalse(data["readings"]["rainfall"]["isWet"])
         sensors, labels, blockers = hub.publish_payload()
         self.assertEqual(blockers, [])
-        self.assertEqual(sensors["soilMoisture"], 48)
-        self.assertEqual(labels["soilMoisture"], "placeholder")  # labelled, never "ok"
+        self.assertNotIn("soilMoisture", sensors)  # no soil sensor: field left out
+        self.assertNotIn("soilMoisture", labels)
         self.assertIsNone(sensors["ph"])
 
     def test_failed_dht_is_never_fabricated(self):
@@ -206,9 +206,13 @@ class SensorTests(unittest.TestCase):
         hub = hub_with([(20.0, 50.0)], rain=None)
         self.assertTrue(any("rain" in b for b in hub.publish_payload()[2]))
 
-    def test_no_placeholder_blocks_publish(self):
+    def test_no_soil_sensor_never_blocks_publish(self):
         hub = hub_with([(20.0, 50.0)], env={"USE_FAKE_SOIL_MOISTURE": "false"})
-        self.assertEqual(hub.read_all()["status"]["soilMoisture"], "not_installed")
+        self.assertEqual(hub.read_all()["readings"]["soil"]["status"], "not_installed")
+        self.assertEqual(hub.publish_payload()[2], [])
+
+    def test_failed_configured_soil_sensor_blocks_publish(self):
+        hub = hub_with([(20.0, 50.0)], env={"SOIL_SENSOR": "esp32", "USE_FAKE_SOIL_MOISTURE": "false"})
         self.assertTrue(any("soil" in b for b in hub.publish_payload()[2]))
 
     def test_esp32_soil_sensor(self):

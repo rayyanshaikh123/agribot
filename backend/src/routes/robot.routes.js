@@ -18,7 +18,7 @@ function validateRobotData(body) {
   const robot = body?.robot;
   const location = body?.location;
 
-  if (!isNumber(sensors?.soilMoisture)) return 'sensors.soilMoisture must be a number.';
+  if (sensors?.soilMoisture != null && !isNumber(sensors.soilMoisture)) return 'sensors.soilMoisture must be a number or null.';
   if (!isNumber(sensors?.temperature)) return 'sensors.temperature must be a number.';
   if (!isNumber(sensors?.humidity)) return 'sensors.humidity must be a number.';
   if (!isNumber(sensors?.rainfall)) return 'sensors.rainfall must be a number.';
@@ -81,7 +81,7 @@ function bucketReadings(readings, since, spanMs) {
 function dashboardData(robotData) {
   return {
     sensors: {
-      soilMoisture: robotData.sensors.soilMoisture,
+      soilMoisture: robotData.sensors.soilMoisture ?? null,
       temperature: robotData.sensors.temperature,
       humidity: robotData.sensors.humidity,
       rainfall: robotData.sensors.rainfall,

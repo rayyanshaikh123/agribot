@@ -7,12 +7,13 @@ double? _dn(dynamic v) => v is num ? v.toDouble() : null;
 DateTime? _date(dynamic v) => v is String ? DateTime.tryParse(v) : null;
 
 class SensorData {
-  SensorData({required this.soilMoisture, required this.temperature, required this.humidity, required this.rainfall, this.ph});
-  final double soilMoisture, temperature, humidity, rainfall;
+  SensorData({required this.temperature, required this.humidity, required this.rainfall, this.ph});
+  final double temperature, humidity, rainfall;
+
+  /// Soil pH; null until the probe reports one (may be an uncalibrated estimate, see sensorStatus['ph']).
   final double? ph;
 
   factory SensorData.fromJson(Map<String, dynamic> j) => SensorData(
-        soilMoisture: _d(j['soilMoisture']),
         temperature: _d(j['temperature']),
         humidity: _d(j['humidity']),
         rainfall: _d(j['rainfall']),
@@ -37,7 +38,7 @@ class DashboardData {
 
   /// Sample values shown before the robot's first reading.
   static DashboardData sample() => DashboardData(
-        sensors: SensorData(soilMoisture: 48, temperature: 29, humidity: 64, rainfall: 0, ph: 6.5),
+        sensors: SensorData(temperature: 29, humidity: 64, rainfall: 0, ph: 6.5),
         status: 'offline',
         lastUpdated: null,
         latitude: 19.047838,
@@ -54,7 +55,7 @@ class HistoryPoint {
 
   factory HistoryPoint.fromJson(Map<String, dynamic> j) => HistoryPoint(
         at: _date(j['at']),
-        values: {for (final k in ['soilMoisture', 'temperature', 'humidity', 'rainfall', 'ph']) k: _dn(j[k])},
+        values: {for (final k in ['temperature', 'humidity', 'rainfall', 'ph']) k: _dn(j[k])},
       );
 }
 
@@ -116,7 +117,7 @@ class RobotPresence {
   final bool ble;
   final String? ssid, ip, version;
 
-  /// Per-sensor status from the Pi (soilMoisture, dht22, rainfall, ph): ok,
+  /// Per-sensor status from the Pi (dht22, rainfall, ph): ok,
   /// stale, simulated, placeholder, uncalibrated, ... Empty on older Pi software.
   final Map<String, String> sensorStatus;
 

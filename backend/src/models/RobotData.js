@@ -3,9 +3,10 @@ const mongoose = require('mongoose');
 const robotDataSchema = new mongoose.Schema(
   {
     sensors: {
+      // Optional: no soil-moisture sensor is installed for now.
       soilMoisture: {
         type: Number,
-        required: true,
+        default: null,
       },
       temperature: {
         type: Number,
@@ -19,7 +20,7 @@ const robotDataSchema = new mongoose.Schema(
         type: Number,
         required: true,
       },
-      // Reserved for the future analog pH probe integration.
+      // Soil pH from the probe (may be an uncalibrated estimate; see robot presence sensorStatus.ph).
       ph: {
         type: Number,
         default: null,
