@@ -43,6 +43,13 @@ dependencies:
   intl: ^0.20.3
   flutter_reactive_ble: 5.4.2
   permission_handler: 11.3.1
+  ultralytics_yolo: ^0.6.16
+  speech_to_text: ^7.5.0
+  flutter_tts: ^4.2.5
+  image_picker: ^1.2.4
+  image: ^4.12.0
+  geolocator: ^14.0.1
+  flutter_compass: ^0.8.1
 
 dev_dependencies:
   flutter_test:
@@ -68,10 +75,41 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # AgriBot Lens model (git-ignored; regenerate with ai/scripts/export_tflite.py).
+  assets:
+    - assets/models/
+
+  # Anek by Ek Type (SIL Open Font License, assets/fonts/OFL.txt): one superfamily with
+  # matching Latin and Devanagari, so Hindi and Marathi answers look like the rest of the app.
+  fonts:
+    - family: Anek
+      fonts:
+        - asset: assets/fonts/AnekLatin-400.ttf
+          weight: 400
+        - asset: assets/fonts/AnekLatin-500.ttf
+          weight: 500
+        - asset: assets/fonts/AnekLatin-600.ttf
+          weight: 600
+        - asset: assets/fonts/AnekLatin-700.ttf
+          weight: 700
+    - family: AnekCondensed
+      fonts:
+        - asset: assets/fonts/AnekLatinCondensed-600.ttf
+          weight: 600
+        - asset: assets/fonts/AnekLatinCondensed-700.ttf
+          weight: 700
+        - asset: assets/fonts/AnekLatinCondensed-800.ttf
+          weight: 800
+    - family: AnekDevanagari
+      fonts:
+        - asset: assets/fonts/AnekDevanagari-400.ttf
+          weight: 400
+        - asset: assets/fonts/AnekDevanagari-500.ttf
+          weight: 500
+        - asset: assets/fonts/AnekDevanagari-600.ttf
+          weight: 600
+        - asset: assets/fonts/AnekDevanagari-700.ttf
+          weight: 700
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

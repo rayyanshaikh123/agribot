@@ -43,6 +43,9 @@ app.use(express.json({ limit: '3mb' }));
 app.get('/', (req, res) => res.json({ success: true, service: 'agribot-backend', health: '/api/health' }));
 app.use('/api', testRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/farm', require('./routes/farm.routes'));
+app.use('/api/assistant', require('./routes/assistant.routes'));
+app.use('/api/scans', require('./routes/scans.routes'));
 app.use('/api/robot', require('./routes/robot.routes')(io));
 app.use((req, res) => res.status(404).json({ success: false, message: 'Endpoint not found.' }));
 // Malformed JSON and oversized bodies return JSON instead of an HTML stack trace.

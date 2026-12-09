@@ -7,6 +7,7 @@ best.onnx to the path in MODEL_PATH.
 
 import ast
 import base64
+import random
 import threading
 import time
 
@@ -192,7 +193,8 @@ def decode_image(data):
 
 
 class Camera:
-    """Pi Camera via Picamera2, falling back to a USB webcam via OpenCV."""
+    """Pi Camera via Picamera2, falling back to a USB webcam via OpenCV. CAMERA=folder
+    instead cycles through the photos in CAMERA_FOLDER, for demos without the rover."""
 
     def __init__(self, config):
         self.cfg = config
@@ -200,8 +202,21 @@ class Camera:
         self.error = None
         self._picam = None
         self._lock = threading.Lock()
+        self._photos, self._next_photo = [], 0
         if config.camera == "none":
             self.error = "disabled by CAMERA=none"
+            return
+        if config.camera == "folder":
+            folder = config.camera_folder
+            self._photos = sorted(p for p in folder.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}) if folder.is_dir() else []
+            # Shuffled once with a fixed seed, so the finds vary along the route but repeat between runs.
+            random.Random(7).shuffle(self._photos)
+            if self._photos and cv2 is not None:
+                self.kind = "folder"
+                print(f"[camera] Using {len(self._photos)} photos from {folder}")
+            else:
+                self.error = f"no photos in {folder}"
+                print(f"[camera] Disabled: {self.error}")
             return
         if config.camera in {"auto", "picamera"}:
             try:
@@ -234,6 +249,13 @@ class Camera:
         if not self.ready:
             raise RuntimeError(f"No camera available: {self.error}")
         with self._lock:
+            if self.kind == "folder":
+                path = self._photos[self._next_photo % len(self._photos)]
+                self._next_photo += 1
+                frame = cv2.imread(str(path))
+                if frame is None:
+                    raise RuntimeError(f"Could not read {path.name}.")
+                return frame
             if self.kind == "picamera":
                 # Picamera2's "RGB888" buffer is laid out B,G,R - already OpenCV order.
                 return self._picam.capture_array()

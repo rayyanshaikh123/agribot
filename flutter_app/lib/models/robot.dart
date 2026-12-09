@@ -1,5 +1,7 @@
 // API models shared with the Express backend (backend/src/routes/robot.routes.js).
 
+import 'package:latlong2/latlong.dart';
+
 double _d(dynamic v, [double fallback = 0]) => v is num ? v.toDouble() : fallback;
 double? _dn(dynamic v) => v is num ? v.toDouble() : null;
 DateTime? _date(dynamic v) => v is String ? DateTime.tryParse(v) : null;
@@ -33,13 +35,13 @@ class DashboardData {
         longitude: _d(j['location']?['longitude']),
       );
 
-  /// Sample values shown before the robot's first reading.
-  static DashboardData sample() => DashboardData(
+  /// Sample values shown before the robot's first reading, centred on the farm when it is known.
+  static DashboardData sample({double? latitude, double? longitude}) => DashboardData(
         sensors: SensorData(soilMoisture: 48, temperature: 29, humidity: 64, rainfall: 0, ph: 6.5),
         status: 'offline',
         lastUpdated: null,
-        latitude: 19.047838,
-        longitude: 72.872712,
+        latitude: latitude ?? 19.047838,
+        longitude: longitude ?? 72.872712,
       );
 }
 
@@ -63,8 +65,14 @@ class LeafDetection {
   factory LeafDetection.fromJson(Map<String, dynamic> j) => LeafDetection(label: j['label'] as String? ?? '?', confidence: _d(j['confidence']));
 }
 
+LatLng? _point(dynamic location) {
+  final lat = _dn(location is Map ? location['latitude'] : null);
+  final lon = _dn(location is Map ? location['longitude'] : null);
+  return lat == null || lon == null ? null : LatLng(lat, lon);
+}
+
 class CropScan {
-  CropScan({required this.id, required this.status, required this.label, required this.confidence, required this.detections, this.createdAt, this.image, this.inferenceMs});
+  CropScan({required this.id, required this.status, required this.label, required this.confidence, required this.detections, this.createdAt, this.image, this.inferenceMs, this.severity, this.source, this.point});
   final String id;
   final String status; // healthy | disease | none
   final String label;
@@ -73,6 +81,11 @@ class CropScan {
   final DateTime? createdAt;
   final String? image; // data:image/jpeg;base64,...
   final int? inferenceMs;
+  final double? severity; // % of the leaf affected, from AgriBot Lens
+  final String? source; // camera | upload (robot), phone | web (Lens)
+  final LatLng? point; // where it was taken, when known
+
+  bool get fromLens => source == 'phone' || source == 'web';
 
   factory CropScan.fromJson(Map<String, dynamic> j) {
     final summary = Map<String, dynamic>.from((j['summary'] as Map?) ?? {});
@@ -85,15 +98,19 @@ class CropScan {
       createdAt: _date(j['createdAt']),
       image: j['image'] as String?,
       inferenceMs: (j['inferenceMs'] as num?)?.toInt(),
+      severity: _dn(j['severity']),
+      source: j['source'] as String?,
+      point: _point(j['location']),
     );
   }
 
-  CropScan withoutImage() => CropScan(id: id, status: status, label: label, confidence: confidence, detections: detections, createdAt: createdAt, inferenceMs: inferenceMs);
+  CropScan withoutImage() => CropScan(
+      id: id, status: status, label: label, confidence: confidence, detections: detections, createdAt: createdAt, inferenceMs: inferenceMs, severity: severity, source: source, point: point);
 }
 
 /// Heartbeat details the Pi reports (pi/agribot_service.py AgriBot.status).
 class RobotPresence {
-  RobotPresence({required this.online, this.lastSeenAt, this.camera, this.model = false, this.sensors, this.ble = false, this.ssid, this.ip, this.version});
+  RobotPresence({required this.online, this.lastSeenAt, this.camera, this.model = false, this.sensors, this.ble = false, this.ssid, this.ip, this.version, this.point, this.heading, this.simulatedRoute = false});
   final bool online;
   final DateTime? lastSeenAt;
   final String? camera;
@@ -101,6 +118,9 @@ class RobotPresence {
   final String? sensors;
   final bool ble;
   final String? ssid, ip, version;
+  final LatLng? point; // its position in the latest heartbeat
+  final double? heading;
+  final bool simulatedRoute; // driving the demo route (SIMULATE_ROUTE on the Pi), not real GPS
 
   factory RobotPresence.fromJson(Map<String, dynamic> j) {
     final info = Map<String, dynamic>.from((j['info'] as Map?) ?? {});
@@ -116,7 +136,21 @@ class RobotPresence {
       ssid: net['ssid'] as String?,
       ip: net['ip'] as String?,
       version: info['version'] as String?,
+      point: _point(info['location']),
+      heading: _dn((info['location'] as Map?)?['heading']),
+      simulatedRoute: caps['position'] == 'simulated',
     );
+  }
+}
+
+/// One position on the robot's route.
+class TrackPoint {
+  TrackPoint(this.point, this.at);
+  final LatLng point;
+  final DateTime? at;
+  static TrackPoint? fromJson(Map<String, dynamic> j) {
+    final point = _point(j);
+    return point == null ? null : TrackPoint(point, _date(j['at']));
   }
 }
 

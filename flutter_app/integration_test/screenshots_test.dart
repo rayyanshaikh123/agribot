@@ -38,23 +38,24 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
     }
 
-    await shot(tester, '02-field', waitMs: 9000); // map tiles load over the network
-    await tester.tap(find.text('Analysis'));
-    await shot(tester, '03-analysis', waitMs: 1200);
-    await tester.tap(find.text('Trends'));
-    await shot(tester, '04-trends', waitMs: 2500);
-    await tester.tap(find.text('Overview'));
-    await settle(tester, 600);
+    await shot(tester, '02-field', waitMs: 6000); // the forecast loads over the network
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await shot(tester, '03-field-week', waitMs: 1200);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, '04-field-scan-map', waitMs: 6000); // map tiles
 
-    await tester.tap(find.byIcon(Icons.center_focus_strong_outlined));
-    await shot(tester, '05-scan', waitMs: 2000);
+    await tester.tap(find.text('Lens'));
+    await shot(tester, '05-lens', waitMs: 2000);
 
-    await tester.tap(find.byIcon(Icons.memory_outlined));
-    await shot(tester, '06-robot', waitMs: 2000);
+    await tester.tap(find.text('Ask'));
+    await shot(tester, '06-ask', waitMs: 1500);
 
-    await tester.tap(find.byIcon(Icons.map_outlined));
+    await tester.tap(find.text('Robot'));
+    await shot(tester, '07-robot', waitMs: 2000);
+
+    await tester.tap(find.text('Field'));
     await settle(tester, 1000);
     await tester.tap(find.byTooltip('Open full map'));
-    await shot(tester, '07-map', waitMs: 7000);
+    await shot(tester, '08-map', waitMs: 7000);
   });
 }

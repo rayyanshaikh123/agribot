@@ -22,6 +22,7 @@ from agribot.backend import BackendClient, BackendError
 from agribot.ble import BleProvisioner
 from agribot.config import load_config
 from agribot.network import WifiManager
+from agribot.route import route_position
 from agribot.sensors import SensorHub
 from agribot.state import StateStore
 from agribot.vision import Camera, Detector, decode_image, encode_jpeg, jpeg_data_uri, summarize
@@ -59,12 +60,21 @@ class AgriBot:
         self.state.set("backendUrl", url)
 
     # --- status -------------------------------------------------------------
+    def position(self):
+        """Where the robot is. There is no GPS module yet, so this is the configured spot,
+        or a point on the simulated route around it when SIMULATE_ROUTE is on."""
+        if not self.cfg.simulate_route:
+            return {"latitude": self.cfg.latitude, "longitude": self.cfg.longitude}
+        lat, lon, heading = route_position(self.cfg.latitude, self.cfg.longitude, time.time(), **self.cfg.route)
+        return {"latitude": round(lat, 7), "longitude": round(lon, 7), "heading": round(heading)}
+
     def capabilities(self):
         return {
             "camera": self.camera.kind,
             "model": self.detector.ready,
             "sensors": self.sensors.mode,
             "ble": self.ble.running,
+            "position": "simulated" if self.cfg.simulate_route else "fixed",
         }
 
     def status(self):
@@ -72,6 +82,7 @@ class AgriBot:
         return {
             "version": VERSION,
             "capabilities": self.capabilities(),
+            "location": self.position(),
             "errors": {k: v for k, v in {"camera": self.camera.error, "model": self.detector.error, "sensors": self.sensors.error, "ble": self.ble.error}.items() if v},
             "network": {**wifi, "internet": self.internet},
             "backend": {"url": self.backend_url(), "connected": time.time() - self.backend_ok_at < 15, "error": self.backend_error},
@@ -94,7 +105,7 @@ class AgriBot:
         payload = {
             "sensors": reading["sensors"],
             "robot": {"status": "online"},
-            "location": {"latitude": self.cfg.latitude, "longitude": self.cfg.longitude},
+            "location": {k: v for k, v in self.position().items() if k != "heading"},
         }
         self.backend.request("POST", "/api/robot/data", payload, timeout=30)
         return reading
@@ -112,6 +123,7 @@ class AgriBot:
             "height": int(image.shape[0]),
             "inferenceMs": elapsed,
             "source": source,
+            "location": {k: v for k, v in self.position().items() if k != "heading"},
             "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         self.latest_scan, self.latest_jpeg = result, jpeg

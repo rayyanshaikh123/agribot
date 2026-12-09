@@ -352,12 +352,13 @@ Robot-side endpoints require `x-robot-key`. Farmer endpoints require `Authorizat
 | Method and path | Caller | Purpose |
 | --- | --- | --- |
 | `POST /api/robot/heartbeat` | Pi, every 3 s | Reports Pi status and capabilities. The response carries queued app commands. |
-| `POST /api/robot/detections` | Pi | Stores a disease scan with its annotated JPEG and emits `robot:detection`. |
+| `POST /api/robot/detections` | Pi | Stores a disease scan with its annotated JPEG and emits `robot:detection`. An optional `location` `{ latitude, longitude }` pins it on the field map; without one it is pinned where the robot last reported itself. |
 | `POST /api/robot/commands/:id/result` | Pi | Reports whether a command worked and emits `robot:command`. |
 | `GET /api/robot/status` | App | Returns whether the robot is online (heartbeat within 15 s), its last heartbeat, and pending commands. |
 | `POST /api/robot/commands` | App | Queues `{ "type": "scan" }` or `{ "type": "publish" }`. Returns 409 when the robot is offline. |
 | `GET /api/robot/history?range=hour\|day\|week` | App | Returns readings averaged into 48 time buckets for charts. |
-| `GET /api/robot/detections` | App | Lists recent scans without images. |
+| `GET /api/robot/detections` | App | Lists recent scans without images. `located=1` keeps only scans with a position (up to 300, for the field map) and `days=N` limits how far back. |
+| `GET /api/robot/track?hours=6` | App | The robot's route from its readings, oldest first, up to 48 hours. Parked repeats are dropped and the route restarts after a jump of more than 150 m. |
 | `GET /api/robot/detections/latest` | App | Returns the newest scan with its image. |
 | `GET /api/robot/detections/:id` | App | Returns one scan with its image. |
 
@@ -414,7 +415,17 @@ The simulator targets `http://127.0.0.1:$PORT` by default. To send to another se
 
 ## Field Map
 
-The app draws the map natively with `flutter_map` and OpenStreetMap tiles. The tiles are tinted mint to match the design, with a dashed field boundary and the robot marker. There is no WebView. The phone needs internet access to load tiles, and the map shows the required OpenStreetMap attribution. Only latitude, longitude and online state reach the map widget.
+The **Map** tab shows the field from above with `flutter_map`, natively and without a WebView:
+
+- **Satellite imagery** from Esri World Imagery, free with the credit shown on the map, with place names on top. A button switches to OpenStreetMap streets, tinted mint.
+- **The farmer's live position:** a blue dot with its accuracy circle, and a beam the way the phone faces (compass via `flutter_compass`). Location runs only while the Map tab is open.
+- **The robot and its route,** live over Socket.IO from its heartbeats, with its route from `GET /api/robot/track`.
+- **Every find pinned where it was made.** Lens scans carry the phone's GPS. Robot scans carry the robot's position. Pins are coloured by disease.
+- **Possible outbreaks:** three or more finds of the same disease within 15 m of each other are shaded as a zone and listed in the sheet.
+- **Show the way:** guides the farmer to a find with the distance, the direction and an arrow that turns with the phone.
+- **The field's edge:** tap the corners on the map, or walk round the field. The area is worked out and saved to the farm profile as `boundary` and `areaAcres`, so spray doses use it.
+
+The phone needs internet access to load tiles.
 
 ## First-Run Testing Checklist
 
@@ -510,8 +521,9 @@ The simulator or hardware must send the `x-robot-key` header. The value must mat
 ### Map tiles are not loading
 
 - Confirm the phone has internet access.
-- Confirm OpenStreetMap tile requests are not blocked by the network.
-- OpenStreetMap tiles require visible attribution and are not an offline tile service.
+- Confirm requests to `server.arcgisonline.com` (satellite) and `tile.openstreetmap.org` (streets) are not blocked by the network.
+- Both tile services require their visible credit and neither is an offline tile service.
+- Rural areas may have satellite imagery only up to zoom 18. The map enlarges those tiles beyond that.
 
 ### Flutter build problems
 
@@ -697,6 +709,26 @@ pip install onnxruntime opencv-python-headless numpy
 cd pi
 AGRIBOT_BACKEND_URL=http://127.0.0.1:5000 ROBOT_INGEST_KEY=... CAMERA=none STATE_FILE=state.json python agribot_service.py
 ```
+
+For a demo without the rover, these settings make the field map come alive:
+
+- `SIMULATE_ROUTE=1` drives a simulated route up and down crop rows around `ROBOT_LATITUDE` and `ROBOT_LONGITUDE`. Set those to the farm's location.
+- `CAMERA=folder` cycles through the photos in `CAMERA_FOLDER` (default `ai/test_images`) in place of a camera.
+- `AUTO_SCAN_INTERVAL_SECONDS=40` scans every 40 seconds.
+
+With all three, the robot moves on the map and drops finds along its route. The app labels the route as simulated, and the Pi reports `capabilities.position: "simulated"`. The robot has no GPS module yet; without `SIMULATE_ROUTE` it reports the configured spot. `ROUTE_ROWS`, `ROUTE_ROW_LENGTH`, `ROUTE_ROW_GAP`, `ROUTE_SPEED` and `ROUTE_BEARING` shape the route. The position follows the clock, so restarting the Pi does not reset it.
+
+### Demo farm
+
+For presenting without the rover, `npm run seed:demo` (in `backend`) sets up the demo account (or `npm run seed:demo -- you@example.com`) with:
+
+- **The field:** a real 2.7-acre tomato field near Dindori, Nashik, traced on the satellite imagery ([backend/src/data/demo-farm.js](backend/src/data/demo-farm.js)).
+- **A week of finds** with the test photos and the model's own results: mostly healthy leaves, a few scattered diseases, and late blight building up in the north-east corner, including one of the farmer's own Lens scans.
+- **A day of robot readings** along its route, so the map and the sensor charts are full straight away.
+
+Run it again just before the demo so "3 h ago" stays true; it replaces its own data each time. It prints the matching Pi settings; run the simulator with them and `CAMERA=folder AUTO_SCAN_INTERVAL_SECONDS=0`, so a new find appears on the map only when you press **Scan now** on the Robot tab.
+
+Build the app with `--dart-define=DEMO_FIELD=true` to show the farmer standing at the edge of that field instead of using the phone's GPS. **Show the way** then walks them to the find. The compass still turns the beam. The account sheet has a **Demo location** switch to go back to real GPS.
 
 ### Robot JSON contract
 

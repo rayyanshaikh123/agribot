@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import '../core/geo.dart';
 import '../models/robot.dart';
 import '../services/api_client.dart';
 import 'auth_controller.dart';
@@ -34,6 +36,11 @@ class RobotController extends ChangeNotifier {
   RobotPresence? presence;
   CropScan? latestScan;
   List<CropScan> scans = [];
+  // For the field map: scans with a position, and the robot's route.
+  List<CropScan> findings = [];
+  List<TrackPoint> track = [];
+  int findingDays = 30;
+  LatLng? _near;
   final Map<String, CommandState> commands = {'scan': const CommandState(CommandPhase.idle), 'publish': const CommandState(CommandPhase.idle)};
 
   io.Socket? _socket;
@@ -59,6 +66,8 @@ class RobotController extends ChangeNotifier {
       presence = null;
       latestScan = null;
       scans = [];
+      findings = [];
+      track = [];
       loading = true;
       _notify();
       return;
@@ -71,6 +80,7 @@ class RobotController extends ChangeNotifier {
     loading = false;
     _notify();
     _openSocket();
+    loadMap(); // the Field tab's map preview shows the finds too
   }
 
   Future<void> _guard(Future<void> Function() action) async {
@@ -103,6 +113,41 @@ class RobotController extends ChangeNotifier {
       }),
     ]);
     _notify();
+  }
+
+  /// Loads the finds from the last [days] (0 = all) and the robot's route over the last hour for the field map,
+  /// keeping only route points [near] the farm when given.
+  Future<void> loadMap({int? days, LatLng? near}) async {
+    findingDays = days ?? findingDays;
+    _near = near ?? _near;
+    await Future.wait([
+      _guard(() async {
+        final data = await api.get('/api/robot/detections?located=1&limit=300${findingDays > 0 ? '&days=$findingDays' : ''}') as List;
+        findings = data.map((e) => CropScan.fromJson(Map<String, dynamic>.from(e as Map))).where((s) => s.point != null).toList();
+      }),
+      _guard(() async {
+        final data = await api.get('/api/robot/track?hours=1${_near != null ? '&near=${_near!.latitude},${_near!.longitude}' : ''}') as List;
+        track = [for (final e in data) ?TrackPoint.fromJson(Map<String, dynamic>.from(e as Map))];
+      }),
+    ]);
+    _notify();
+  }
+
+  /// Adds a scan saved from Lens to the map straight away.
+  void addFinding(CropScan scan) {
+    if (scan.point == null) return;
+    findings = [scan, ...findings.where((s) => s.id != scan.id)];
+    _notify();
+  }
+
+  void _extendTrack(RobotPresence p) {
+    final point = p.point;
+    if (point == null) return;
+    final step = track.isEmpty ? 0.0 : metresBetween(track.last.point, point);
+    if (track.isNotEmpty && step < 0.5) return;
+    // A jump it could not have driven starts a new route.
+    if (step > 150) track = [];
+    track = [...track.length >= 2000 ? track.skip(1) : track, TrackPoint(point, DateTime.now())];
   }
 
   Future<List<HistoryPoint>> history(HistoryRange range) async {
@@ -143,12 +188,14 @@ class RobotController extends ChangeNotifier {
     });
     socket.on('robot:status', (data) {
       presence = RobotPresence.fromJson(Map<String, dynamic>.from(data as Map));
+      _extendTrack(presence!);
       _notify();
     });
     socket.on('robot:detection', (data) {
       final scan = CropScan.fromJson(Map<String, dynamic>.from(data as Map));
       latestScan = scan;
       scans = [scan.withoutImage(), ...scans.where((s) => s.id != scan.id)].take(12).toList();
+      if (scan.point != null) findings = [scan.withoutImage(), ...findings.where((s) => s.id != scan.id)];
       _setCommand('scan', CommandState(CommandPhase.done, scan.label));
     });
     socket.on('robot:command', (data) {

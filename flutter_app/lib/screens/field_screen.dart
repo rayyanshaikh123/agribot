@@ -1,238 +1,517 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 import 'package:provider/provider.dart';
 
 import '../core/crop_advice.dart';
+import '../core/crop_stages.dart';
 import '../core/format.dart';
+import '../core/geo.dart';
 import '../core/theme.dart';
+import '../models/farm.dart';
 import '../models/robot.dart';
+import '../state/assistant_controller.dart';
 import '../state/auth_controller.dart';
+import '../state/farm_controller.dart';
 import '../state/robot_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/field_art.dart';
 import '../widgets/field_map.dart';
+import '../widgets/forecast_card.dart';
+import 'farm_profile_sheet.dart';
 import 'home_shell.dart';
-import 'map_screen.dart';
 import 'scan_image.dart';
 
-enum _Section { overview, analysis, trends }
-
-class FieldScreen extends StatefulWidget {
+/// The farmer's field, top to bottom: this week's verdict, the week, what to do,
+/// the latest scan, where the field is, and the robot's readings when it has any.
+class FieldScreen extends StatelessWidget {
   const FieldScreen({super.key});
-  @override
-  State<FieldScreen> createState() => _FieldScreenState();
-}
 
-class _FieldScreenState extends State<FieldScreen> {
-  _Section _section = _Section.overview;
+  Future<void> _askAbout(BuildContext context, String question) async {
+    HomeShell.switchTab(context, HomeShell.askTab);
+    await context.read<AssistantController>().send(question);
+  }
 
   @override
   Widget build(BuildContext context) {
     final robot = context.watch<RobotController>();
-    final firstName = (context.select<AuthController, String?>((a) => a.user?.name) ?? 'Farmer').split(' ').first;
-    if (robot.loading) return const Center(child: CircularProgressIndicator());
-
-    final data = robot.dashboard ?? DashboardData.sample();
-    final live = robot.dashboard != null;
-    final s = data.sensors;
+    final farmState = context.watch<FarmController>();
+    final farm = farmState.farm;
+    final forecast = farmState.forecast;
     final top = MediaQuery.paddingOf(context).top;
-    final socketText = switch (robot.socketState) {
-      SocketState.live => 'Live field data',
-      SocketState.connecting => 'Connecting…',
-      SocketState.offline => 'Live updates paused',
-    };
+    final firstName = (context.select<AuthController, String?>((a) => a.user?.name) ?? 'Farmer').split(' ').first;
+    final now = DateTime.now();
+    final greeting = switch (now.hour) { >= 5 && < 12 => 'Good morning', >= 12 && < 17 => 'Good afternoon', _ => 'Good evening' };
+    final details = '$greeting, $firstName. ${DateFormat('EEEE d MMMM').format(now)}.';
 
     return RefreshIndicator(
       color: AgriColors.primary,
-      onRefresh: robot.refresh,
-      child: ListView(padding: const EdgeInsets.only(bottom: 130), children: [
-        // Map hero
-        ClipRRect(
-          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(40)),
-          child: SizedBox(
-            height: 380,
-            child: Stack(children: [
-              Positioned.fill(child: FieldMap(latitude: data.latitude, longitude: data.longitude, online: robot.online, interactive: false)),
-              const Positioned.fill(child: IgnorePointer(child: Hatch(color: Color(0x14153F2C)))),
-              Positioned(
-                top: top + 8,
-                left: 18,
-                right: 18,
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.94), borderRadius: BorderRadius.circular(24), boxShadow: kSoftShadow),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Hello, $firstName', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                      Text(socketText, style: const TextStyle(fontSize: 12, color: AgriColors.textMuted, fontWeight: FontWeight.w600)),
-                    ]),
-                  ),
-                  const Spacer(),
-                  RoundButton(icon: Icons.open_in_full, tooltip: 'Open full map', onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MapScreen()))),
+      onRefresh: () => Future.wait([robot.refresh(), farmState.refreshForecast()]),
+      child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+        Stack(clipBehavior: Clip.none, children: [
+          // The sky over the field right now, cropped by the top of the screen. The verdict
+          // panel below overlaps the bottom of it and stands on its ground.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: -36,
+            height: 560,
+            child: IgnorePointer(child: FieldBackdrop(part: dayPartFor(now), sky: skyFor(forecast?.days.firstOrNull?.weatherCode))),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, top + 16, 16, 104),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(farm?.name ?? 'Your field', style: AgriText.title, maxLines: 2),
+                  const SizedBox(height: 4),
+                  Text(details, style: AgriText.body.copyWith(color: AgriColors.text)),
                 ]),
               ),
+              const AccountButton(),
+            ]),
+          ),
+        ]),
+        FieldVerdict(
+          forecast: forecast,
+          error: farmState.forecastError,
+          onRetry: farmState.refreshForecast,
+          onScan: () => HomeShell.switchTab(context, HomeShell.lensTab),
+          onAsk: (q) => _askAbout(context, q),
+        ),
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: _TodayTile(day: forecast?.days.firstOrNull)),
+              const SizedBox(width: 12),
+              Expanded(child: _StageTile(farm: farm)),
+            ]),
+          ),
+        ),
+        if (forecast != null) ...[
+          const SizedBox(height: 28),
+          const _Pad(child: SectionHeader('This week', note: 'Tap a day')),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: WeekStrip(forecast: forecast)),
+        ],
+        if (farm?.cropAgeDays != null) ...[
+          const SizedBox(height: 28),
+          _Pad(child: _CropJourney(days: farm!.cropAgeDays!)),
+        ],
+        const SizedBox(height: 28),
+        _Pad(child: _WhatToDo(forecast: forecast, scan: robot.latestScan, readings: robot.dashboard?.sensors)),
+        const SizedBox(height: 28),
+        _Pad(
+          child: SectionHeader('Latest scan', action: 'Scan a leaf', onAction: () => HomeShell.switchTab(context, HomeShell.lensTab)),
+        ),
+        _Pad(child: _LatestScan(scan: robot.latestScan, onTap: () => HomeShell.switchTab(context, HomeShell.lensTab))),
+        if (robot.scans.length > 1) ...[
+          const SizedBox(height: 12),
+          _Pad(child: _ScanHistory(scans: robot.scans)),
+        ],
+        const SizedBox(height: 28),
+        _Pad(
+          child: SectionHeader('Field location', action: farm == null ? 'Set field' : 'Edit', onAction: () => showFarmProfileSheet(context)),
+        ),
+        _Pad(child: _FieldMapPreview(farm: farm, robot: robot)),
+        if (robot.dashboard != null) ...[
+          const SizedBox(height: 28),
+          _Pad(child: SectionHeader('Robot sensors', note: 'Updated ${timeAgo(robot.dashboard!.lastUpdated)}')),
+          _Pad(child: _Readings(data: robot.dashboard!)),
+          const SizedBox(height: 12),
+          const _Pad(child: TrendCard(selectable: true)),
+        ],
+      ]),
+    );
+  }
+}
+
+class _Pad extends StatelessWidget {
+  const _Pad({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: child);
+}
+
+/// Today's weather at the field, with the sky drawn from the forecast's weather code.
+class _TodayTile extends StatelessWidget {
+  const _TodayTile({required this.day});
+  final ForecastDay? day;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = day;
+    final sky = skyFor(d?.weatherCode);
+    return Material(
+      color: kSkyTint,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: d == null ? null : () => showForecastDay(context, d),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 14, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Expanded(child: Text('Today', style: AgriText.label)),
+              WeatherGlyph(sky, size: 46),
+            ]),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: d?.maxTemp == null
+                  ? Text('–', style: AgriText.number.copyWith(fontSize: 46))
+                  : CountUp(d!.maxTemp!, suffix: '°', style: AgriText.number.copyWith(fontSize: 46)),
+            ),
+            const SizedBox(height: 2),
+            Text(skyLabel(sky), style: AgriText.label),
+            Text(d == null ? 'Loading the forecast' : 'Low ${d.minTemp?.round() ?? '–'}°, ${(d.rainChance ?? 0).round()}% rain', style: AgriText.small),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// How old the crop is and which stage it is in.
+class _StageTile extends StatelessWidget {
+  const _StageTile({required this.farm});
+  final FarmProfile? farm;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = farm?.cropAgeDays;
+    final stage = days == null ? 0 : stageIndexFor(days);
+    final next = stage + 1 < kTomatoStages.length ? kTomatoStages[stage + 1] : null;
+    return Material(
+      color: AgriColors.leafTint,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => showFarmProfileSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 14, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Expanded(child: Text('Crop age', style: AgriText.label)),
+              StageGlyph(stage, size: 46),
+            ]),
+            if (days == null) ...[
+              Text('Add the planting date', style: AgriText.section.copyWith(fontSize: 21)),
+              const SizedBox(height: 2),
+              const Text('to follow your tomatoes stage by stage.', style: AgriText.small),
+            ] else ...[
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  CountUp(days.toDouble(), style: AgriText.number.copyWith(fontSize: 46)),
+                  const Padding(padding: EdgeInsets.only(left: 4, bottom: 6), child: Text('days', style: AgriText.label)),
+                ]),
+              ),
+              const SizedBox(height: 2),
+              Text(kTomatoStages[stage].name, style: AgriText.label),
+              Text(next == null ? 'Late in the season' : '${next.name} in about ${next.startDay - days} days', style: AgriText.small),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The season as five tomato stages, with a marker for today and the stage's tip.
+class _CropJourney extends StatelessWidget {
+  const _CropJourney({required this.days});
+  final int days;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = stageIndexFor(days);
+    final stage = kTomatoStages[current];
+    final next = current + 1 < kTomatoStages.length ? kTomatoStages[current + 1] : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SectionHeader('Crop journey', note: 'Typical hybrid tomato'),
+      AgriCard(
+        padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            for (final (i, s) in kTomatoStages.indexed)
+              Expanded(
+                child: Column(children: [
+                  StageGlyph(i, size: 38, dim: i > current),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: TextStyle(fontSize: 12.5, fontWeight: i == current ? FontWeight.w700 : FontWeight.w500, color: i == current ? AgriColors.text : AgriColors.textMuted),
+                  ),
+                ]),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          _JourneyBar(progress: journeyProgress(days)),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${stage.name}, day $days of about ${kTomatoStages.last.endDay}.', style: AgriText.text.copyWith(fontWeight: FontWeight.w600)),
+              if (next != null) Text('${next.name} starts in about ${next.startDay - days} days.', style: AgriText.body),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+            decoration: BoxDecoration(color: AgriColors.background, borderRadius: BorderRadius.circular(16)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.tips_and_updates_outlined, size: 20, color: AgriColors.leafInk)),
+              const SizedBox(width: 10),
+              Expanded(child: Text(stage.tip, style: AgriText.text.copyWith(fontSize: 15))),
+            ]),
+          ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// The journey track, filling to today's position when it first appears.
+class _JourneyBar extends StatelessWidget {
+  const _JourneyBar({required this.progress});
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: MediaQuery.disableAnimationsOf(context) ? progress : 0, end: progress),
+        duration: const Duration(milliseconds: 1200),
+        curve: Curves.easeOutCubic,
+        builder: (context, v, _) => LayoutBuilder(
+          builder: (context, c) => SizedBox(
+            height: 18,
+            child: Stack(alignment: Alignment.centerLeft, children: [
+              Container(height: 8, decoration: BoxDecoration(color: AgriColors.surfaceMuted, borderRadius: BorderRadius.circular(4))),
+              Container(width: c.maxWidth * v, height: 8, decoration: BoxDecoration(color: AgriColors.leaf, borderRadius: BorderRadius.circular(4))),
               Positioned(
-                left: 18,
-                right: 18,
-                bottom: 22,
+                left: (c.maxWidth * v - 9).clamp(0.0, c.maxWidth - 18),
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.95), borderRadius: BorderRadius.circular(26), boxShadow: kSoftShadow),
-                  child: Row(children: [
-                    const IconCircle(Icons.eco, size: 38, background: AgriColors.mint, color: AgriColors.forest),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('AgriBot field', style: AgriText.cardTitle),
-                        Text('${data.latitude.toStringAsFixed(4)}, ${data.longitude.toStringAsFixed(4)}', style: AgriText.small),
-                      ]),
-                    ),
-                    StatusPill(robot.online ? 'Online' : 'Offline', tone: robot.online ? PillTone.good : PillTone.warn),
-                  ]),
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(color: AgriColors.forest, shape: BoxShape.circle, border: Border.all(color: AgriColors.surface, width: 3)),
                 ),
               ),
             ]),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            PillTabs<_Section>(
-              options: const {_Section.overview: 'Overview', _Section.analysis: 'Analysis', _Section.trends: 'Trends'},
-              value: _section,
-              onChanged: (v) => setState(() => _section = v),
-            ),
-            if (!live)
-              Container(
-                margin: const EdgeInsets.only(top: 14),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xFFFBF1DD), borderRadius: BorderRadius.circular(18)),
-                child: Row(children: [
-                  const Icon(Icons.info, color: AgriColors.warning, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text('Showing sample values. ${robot.dashboardError.isEmpty ? 'Waiting for the first reading from AgriBot.' : robot.dashboardError}', style: const TextStyle(fontSize: 12, height: 1.4))),
-                ]),
-              ),
-            ...switch (_section) {
-              _Section.overview => [
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    height: 150,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      clipBehavior: Clip.none,
-                      children: [
-                        MetricChip(icon: Icons.water_drop, label: 'Moisture', value: round1(s.soilMoisture), unit: '%'),
-                        const SizedBox(width: 10),
-                        MetricChip(icon: Icons.thermostat, label: 'Temperature', value: round1(s.temperature), unit: '°C'),
-                        const SizedBox(width: 10),
-                        MetricChip(icon: Icons.cloud, label: 'Humidity', value: round1(s.humidity), unit: '%'),
-                        const SizedBox(width: 10),
-                        MetricChip(icon: Icons.science, label: 'Acidity', value: s.ph == null ? '—' : 'pH ${s.ph!.toStringAsFixed(1)}'),
-                        const SizedBox(width: 10),
-                        MetricChip(icon: Icons.umbrella, label: 'Rain', value: s.rainfall >= 50 ? 'Wet' : 'Dry'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _CropCard(scan: robot.latestScan),
-                  const SizedBox(height: 14),
-                  const TrendCard(),
-                ],
-              _Section.analysis => [_Analysis(insights: buildInsights(live ? s : null, robot.latestScan), updated: robot.dashboard?.lastUpdated)],
-              _Section.trends => [const SizedBox(height: 16), const TrendCard(selectable: true)],
-            },
-          ]),
-        ),
-      ]),
-    );
-  }
+      );
 }
 
-class _CropCard extends StatelessWidget {
-  const _CropCard({required this.scan});
-  final CropScan? scan;
+/// The last few scans as small leaves in their result colours, oldest on the left.
+class _ScanHistory extends StatelessWidget {
+  const _ScanHistory({required this.scans});
+  final List<CropScan> scans;
 
   @override
   Widget build(BuildContext context) {
-    final scan = this.scan;
-    return AgriCard(
-      padding: const EdgeInsets.all(10),
-      radius: 34,
-      onTap: () => HomeShell.switchTab(context, 1),
+    final recent = scans.take(8).toList().reversed.toList();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(color: AgriColors.surface, borderRadius: BorderRadius.circular(18)),
       child: Row(children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(26),
-          child: SizedBox(width: 116, height: 128, child: ScanImage(scan: scan, iconSize: 34)),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Crop health', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AgriColors.textMuted)),
-            const SizedBox(height: 4),
-            if (scan == null)
-              const Text('No camera scan yet. Tap to run the leaf disease model.', style: AgriText.small)
-            else ...[
-              Row(children: [
-                Container(width: 10, height: 10, decoration: BoxDecoration(color: diseaseColor(scan.label), shape: BoxShape.circle)),
-                const SizedBox(width: 8),
-                Flexible(child: Text(scan.status == 'none' ? 'No leaves found' : scan.label, maxLines: 2, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
-              ]),
-              const SizedBox(height: 4),
-              Text('Scanned ${timeAgo(scan.createdAt)}', style: AgriText.small),
-              if (scan.confidence > 0) Text('${percent(scan.confidence)} confidence', style: AgriText.small),
-            ],
-          ]),
-        ),
-        Container(
-          width: 56,
-          height: 56,
-          margin: const EdgeInsets.only(right: 6),
-          decoration: const BoxDecoration(color: AgriColors.forest, shape: BoxShape.circle),
-          child: const Icon(Icons.north_east, color: AgriColors.textOnDark),
-        ),
+        Text('Last ${recent.length} scans', style: AgriText.label),
+        const Spacer(),
+        for (final s in recent)
+          Tooltip(
+            message: '${s.status == 'none' ? 'No leaf found' : s.label}, ${timeAgo(s.createdAt)}',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Icon(
+                Icons.eco,
+                size: 24,
+                color: s.status == 'healthy' ? AgriColors.leaf : (s.status == 'none' ? AgriColors.textFaint : diseaseColor(s.label)),
+              ),
+            ),
+          ),
       ]),
     );
   }
 }
 
-class _Analysis extends StatelessWidget {
-  const _Analysis({required this.insights, required this.updated});
-  final List<Insight> insights;
-  final DateTime? updated;
-
-  static const _tones = {
-    InsightTone.good: (AgriColors.mint, AgriColors.forest),
-    InsightTone.watch: (Color(0xFFF8EBCF), AgriColors.warning),
-    InsightTone.alert: (Color(0xFFF9DEDB), AgriColors.error),
-  };
+/// This week's steps: TNAU field steps for the forecast risk, then the latest scan and the robot's readings.
+class _WhatToDo extends StatelessWidget {
+  const _WhatToDo({required this.forecast, required this.scan, required this.readings});
+  final Forecast? forecast;
+  final CropScan? scan;
+  final SensorData? readings;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Recommendations from the latest readings${updated != null ? ' (${formatTime(updated)})' : ''} and camera scan.', style: AgriText.body),
-          if (insights.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('No readings available yet.', style: AgriText.body)),
-          for (final i in insights)
+  Widget build(BuildContext context) {
+    final items = <(RiskLevel, String, String?)>[];
+    final f = forecast;
+    if (f != null && f.headlineLevel != RiskLevel.low) {
+      final info = kDiseaseInfo[f.headlineDisease];
+      for (final action in info?.actions.take(3) ?? const <String>[]) {
+        items.add((f.headlineLevel, action, null));
+      }
+    }
+    final s = scan;
+    if (s != null && s.status == 'disease' && s.createdAt != null && DateTime.now().difference(s.createdAt!).inDays < 7) {
+      items.add((RiskLevel.high, '${s.label} found in a scan ${timeAgo(s.createdAt)}', kDiseaseInfo[s.label]?.actions.first));
+    }
+    for (final i in buildInsights(readings, null)) {
+      final level = switch (i.tone) { InsightTone.alert => RiskLevel.high, InsightTone.watch => RiskLevel.medium, InsightTone.good => RiskLevel.low };
+      items.add((level, i.title, i.detail));
+    }
+    if (items.isEmpty) items.add((RiskLevel.low, 'Scan a few leaves every few days', 'Early spots are easiest to stop.'));
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SectionHeader('What to do'),
+      AgriCard(
+        padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+        child: Column(children: [
+          for (final (level, title, detail) in items.take(5))
             Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: AgriCard(
-                padding: const EdgeInsets.all(14),
-                child: Row(children: [
-                  IconCircle(i.icon, size: 44, background: _tones[i.tone]!.$1, color: _tones[i.tone]!.$2),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(i.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text(i.detail, style: AgriText.body),
-                    ]),
-                  ),
-                ]),
-              ),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  margin: const EdgeInsets.only(top: 5, right: 14),
+                  decoration: BoxDecoration(color: kRiskColors[level]!.$1, borderRadius: BorderRadius.circular(3)),
+                ),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: AgriText.text.copyWith(fontWeight: FontWeight.w600)),
+                    if (detail != null) Text(detail, style: AgriText.body),
+                  ]),
+                ),
+              ]),
             ),
         ]),
-      );
+      ),
+      if (f != null && f.headlineLevel != RiskLevel.low)
+        const Padding(padding: EdgeInsets.only(top: 8, left: 4), child: Text('Field steps from the TNAU Agritech Portal. Ask AgriBot for spray doses.', style: AgriText.small)),
+    ]);
+  }
+}
+
+class _LatestScan extends StatelessWidget {
+  const _LatestScan({required this.scan, required this.onTap});
+  final CropScan? scan;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scan;
+    return AgriCard(
+      padding: const EdgeInsets.all(10),
+      onTap: onTap,
+      child: Row(children: [
+        ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(width: 96, height: 96, child: ScanImage(scan: s, iconSize: 30))),
+        const SizedBox(width: 14),
+        Expanded(
+          child: s == null
+              ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('No scans yet', style: AgriText.cardTitle),
+                  SizedBox(height: 4),
+                  Text('Point AgriBot Lens at a tomato leaf to check it for disease.', style: AgriText.body),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s.status == 'none' ? 'No leaf found' : s.label, style: AgriText.section.copyWith(fontSize: 22), maxLines: 2),
+                  const SizedBox(height: 4),
+                  if (s.severity != null)
+                    Text('${s.severity!.round()}% of the leaf affected', style: AgriText.text.copyWith(fontSize: 15))
+                  else if (s.confidence > 0)
+                    Text('${percent(s.confidence)} sure', style: AgriText.text.copyWith(fontSize: 15)),
+                  Text('${s.fromLens ? 'Lens' : 'Robot'} scan, ${timeAgo(s.createdAt)}', style: AgriText.small),
+                ]),
+        ),
+        const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.chevron_right, color: AgriColors.textMuted)),
+      ]),
+    );
+  }
+}
+
+class _FieldMapPreview extends StatelessWidget {
+  const _FieldMapPreview({required this.farm, required this.robot});
+  final FarmProfile? farm;
+  final RobotController robot;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = farm;
+    final sample = DashboardData.sample();
+    final robotPoint = robot.presence?.point ?? (robot.dashboard == null ? null : LatLng(robot.dashboard!.latitude, robot.dashboard!.longitude));
+    final centre = f != null ? LatLng(f.latitude, f.longitude) : robotPoint ?? LatLng(sample.latitude, sample.longitude);
+    final finds = [for (final s in robot.findings) if (metresBetween(s.point!, centre) <= 2000) s];
+    final diseased = finds.where((s) => s.status == 'disease').length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: SizedBox(
+          height: 200,
+          child: Stack(children: [
+            Positioned.fill(
+              child: FieldMap(centre: centre, boundary: f?.boundary ?? const [], areaAcres: f?.areaAcres, robotPoint: robotPoint, robotOnline: robot.online, finds: finds),
+            ),
+            Positioned.fill(child: Material(type: MaterialType.transparency, child: InkWell(onTap: () => HomeShell.switchTab(context, HomeShell.mapTab)))),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: RoundButton(icon: Icons.open_in_full, tooltip: 'Open the field map', float: true, size: 44, onPressed: () => HomeShell.switchTab(context, HomeShell.mapTab)),
+            ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        f == null
+            ? 'Approximate location. Set your field for an accurate forecast.'
+            : finds.isEmpty
+                ? 'Open the map to see yourself, the robot and every find from above.'
+                : '${finds.length} finds pinned on the map, $diseased with disease. Open the map to walk to one.',
+        style: AgriText.small,
+      ),
+    ]);
+  }
+}
+
+class _Readings extends StatelessWidget {
+  const _Readings({required this.data});
+  final DashboardData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = data.sensors;
+    Widget reading(String value, String unit, String label) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text.rich(TextSpan(children: [
+            TextSpan(text: value, style: AgriText.number.copyWith(fontSize: 34)),
+            TextSpan(text: unit, style: AgriText.label.copyWith(color: AgriColors.textMuted)),
+          ])),
+          const SizedBox(height: 2),
+          Text(label, style: AgriText.small),
+        ]);
+    return AgriCard(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      child: Column(children: [
+        Row(children: [
+          Expanded(child: reading(round1(s.soilMoisture), '%', 'Soil moisture')),
+          Expanded(child: reading(round1(s.temperature), '°C', 'Air temperature')),
+          Expanded(child: reading(round1(s.humidity), '%', 'Humidity')),
+        ]),
+        const SizedBox(height: 18),
+        Row(children: [
+          Expanded(child: reading(s.ph == null ? '–' : s.ph!.toStringAsFixed(1), '', 'Soil pH')),
+          Expanded(child: reading(s.rainfall >= 50 ? 'Wet' : 'Dry', '', 'Rain sensor')),
+          const Expanded(child: SizedBox()),
+        ]),
+      ]),
+    );
+  }
 }
 
 const _metrics = {
@@ -241,7 +520,7 @@ const _metrics = {
   'humidity': ('Humidity', '%', Icons.cloud),
 };
 
-/// History chart; refetches when the range changes or new readings arrive (at most every 20 s).
+/// Robot sensor history; refetches when the range changes or new readings arrive (at most every 20 s).
 class TrendCard extends StatefulWidget {
   const TrendCard({super.key, this.selectable = false});
   final bool selectable;
@@ -293,8 +572,7 @@ class _TrendCardState extends State<TrendCard> {
     final delta = nums.length > 1 ? nums.last - nums.first : 0.0;
 
     return AgriCard(
-      radius: 34,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (widget.selectable) ...[
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -305,8 +583,8 @@ class _TrendCardState extends State<TrendCard> {
                 showCheckmark: false,
                 avatar: Icon(e.value.$3, size: 16, color: e.key == _metric ? AgriColors.textOnDark : AgriColors.forest),
                 label: Text(e.value.$1),
-                labelStyle: TextStyle(fontWeight: FontWeight.w700, color: e.key == _metric ? AgriColors.textOnDark : AgriColors.forest),
-                backgroundColor: AgriColors.primarySoft,
+                labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: e.key == _metric ? AgriColors.textOnDark : AgriColors.forest),
+                backgroundColor: AgriColors.surfaceMuted,
                 selectedColor: AgriColors.forest,
                 side: BorderSide.none,
                 shape: const StadiumBorder(),
@@ -317,10 +595,10 @@ class _TrendCardState extends State<TrendCard> {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              Text(label, style: AgriText.label),
               const SizedBox(height: 4),
-              Row(children: [
-                Text(latest == null ? '—' : '${round1(latest)} $unit', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(latest == null ? '–' : '${round1(latest)}$unit', style: AgriText.number.copyWith(fontSize: 30)),
                 if (nums.length > 1) ...[
                   const SizedBox(width: 8),
                   Icon(delta >= 0 ? Icons.arrow_upward : Icons.arrow_downward, size: 16, color: delta >= 0 ? AgriColors.success : AgriColors.warning),
@@ -350,20 +628,24 @@ class _TrendCardState extends State<TrendCard> {
           ]),
         ],
         if (widget.selectable && nums.isNotEmpty) ...[
-          const Divider(height: 32, color: AgriColors.border),
-          Row(children: [
-            for (final (name, value) in [
-              ('Min', nums.reduce((a, b) => a < b ? a : b)),
-              ('Average', nums.reduce((a, b) => a + b) / nums.length),
-              ('Max', nums.reduce((a, b) => a > b ? a : b)),
-            ])
-              Expanded(
-                child: Column(children: [
-                  Text(name, style: AgriText.small),
-                  Text('${round1(value)}$unit', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                ]),
-              ),
-          ]),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(color: AgriColors.background, borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              for (final (name, value) in [
+                ('Lowest', nums.reduce((a, b) => a < b ? a : b)),
+                ('Average', nums.reduce((a, b) => a + b) / nums.length),
+                ('Highest', nums.reduce((a, b) => a > b ? a : b)),
+              ])
+                Expanded(
+                  child: Column(children: [
+                    Text(name, style: AgriText.small),
+                    Text('${round1(value)}$unit', style: AgriText.label.copyWith(fontSize: 16)),
+                  ]),
+                ),
+            ]),
+          ),
         ],
       ]),
     );

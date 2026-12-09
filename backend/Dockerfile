@@ -5,7 +5,8 @@ ENV NODE_ENV=production
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# Server-side photo scanning (optional deps) needs the model file, which is not in the image.
+RUN npm ci --omit=dev --omit=optional && npm cache clean --force
 
 COPY src ./src
 
