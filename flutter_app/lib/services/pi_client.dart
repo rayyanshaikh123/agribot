@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// Error reply from the Pi. [statusCode] tells a refusal (e.g. 409: wheels locked
-/// by the arm, 403: not authorised) apart from the robot being unreachable.
+/// Error reply from the Pi. [statusCode] tells a refusal (e.g. 409: arm busy,
+/// 403: not authorised) apart from the robot being unreachable.
 class PiException implements Exception {
   PiException(this.statusCode, this.message);
   final int statusCode;
@@ -48,13 +48,6 @@ class PiClient {
 
   /// Stops both arm servos. Always allowed, no token needed.
   Future<Map<String, dynamic>> armStop() => _post('/arm/stop', {});
-
-  /// Operator confirms the arm is raised and the probe is clear, releasing the wheel lock.
-  /// The Pi only accepts it with the token and when the ESP32 reports both servos stopped.
-  Future<Map<String, dynamic>> armConfirmRaised(String token) async => _data(await _http
-      .post(Uri.parse('$base/arm/confirm-raised'),
-          headers: {'Content-Type': 'application/json', 'X-AgriBot-Token': token}, body: jsonEncode({'confirm': 'raised-and-clear'}))
-      .timeout(const Duration(seconds: 4)));
 
   Future<Map<String, dynamic>> driveState() async => _data(await _http.get(Uri.parse('$base/drive')).timeout(const Duration(seconds: 3)));
 

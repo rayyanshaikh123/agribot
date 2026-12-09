@@ -21,10 +21,10 @@ from fakes import FakeFirmware, FakeLink, make_config
 MANUAL = {"ESP32_ENABLED": "true", "ARM_MODE": "manual"}
 
 
-def make_arm(env=None, fw=None, driving=False):
+def make_arm(env=None, fw=None):
     cfg = make_config({**MANUAL, **(env or {})})
     link = FakeLink(fw or FakeFirmware())
-    arm = Arm(cfg, link, PhProbe(cfg, link), is_driving=lambda: driving)
+    arm = Arm(cfg, link, PhProbe(cfg, link))
     arm.on_connect()
     return arm, link.fw
 
@@ -146,15 +146,10 @@ class NudgeTests(unittest.TestCase):
         self.assertEqual((abs(result["elbowSpeed"]), result["ms"]), (40, 400))
         self.assertTrue(result["ok"])
 
-    def test_interlocks(self):
-        arm, fw = make_arm(driving=True)
-        with self.assertRaisesRegex(ArmError, "driving"):
-            arm.nudge("up")
-        self.assertEqual(fw.move2_log, [])
+    def test_busy_arm_refuses_nudge(self):
         arm2, _ = make_arm()
         arm2._op_lock.acquire()
         arm2.operation = "nudge"
-        self.assertIn("arm busy", arm2.drive_block_reason())  # wheels locked while the arm moves
         with self.assertRaisesRegex(ArmError, "busy"):
             arm2.nudge("up")
 
@@ -164,17 +159,14 @@ class NudgeTests(unittest.TestCase):
         self.assertEqual(arm.probe, "retracted")
         arm.nudge("down")
         self.assertEqual(arm.probe, "partial")  # timed motion is never treated as a position
-        self.assertIn("pH probe", arm.drive_block_reason())
 
-    def test_nudge_from_unknown_pose_locks_wheels(self):
+    def test_nudge_from_unknown_pose(self):
         arm, _ = make_arm()
         self.assertEqual(arm.probe, "unknown")
-        self.assertIsNone(arm.drive_block_reason())
         arm.nudge("down")
         self.assertEqual(arm.probe, "partial")
-        self.assertIn("pH probe", arm.drive_block_reason())
         arm.home()  # operator confirms the arm is back at rest
-        self.assertIsNone(arm.drive_block_reason())
+        self.assertEqual(arm.probe, "retracted")
 
     @staticmethod
     def _catch(fn, arg, errors):

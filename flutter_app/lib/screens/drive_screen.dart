@@ -20,7 +20,10 @@ import '../widgets/common.dart';
 ///
 /// Driving: push the joystick (up = forward, down = reverse, left/right = turn);
 /// letting go sends zero, and the Pi also stops the wheels on its own if
-/// commands stop arriving. STOP stops wheels and arm.
+/// commands stop arriving. STOP stops the wheels only.
+///
+/// Driving and the arm are independent: either can be used while the other
+/// is moving, and neither one's state blocks the other.
 ///
 /// Arm (pH probe): hold Up/Down to move the elbow (servo 1) and wrist (servo 2)
 /// together in short capped nudges; releasing stops both. The Pi and ESP32
@@ -48,7 +51,7 @@ class _DriveScreenState extends State<DriveScreen> {
   Map<String, String> _sensorStatus = const {};
   String? _gamepad;
   String? _driveSource;
-  String? _driveBlocked; // the Pi's reason when it refuses to drive (e.g. arm interlock)
+  String? _driveBlocked; // the Pi's reason if it ever refuses a drive command
 
   Offset _stick = Offset.zero;
   bool _sentZero = true;
@@ -152,7 +155,7 @@ class _DriveScreenState extends State<DriveScreen> {
       _reachable = true;
       if (_driveBlocked != null && _alive) setState(() => _driveBlocked = null);
     } on PiException catch (e) {
-      // Reachable, but the robot refused (409 = wheels locked by the arm interlock).
+      // Reachable, but the robot refused the command.
       _reachable = true;
       _sentZero = idle;
       if (_alive && e.statusCode == 409) setState(() => _driveBlocked = e.message);
@@ -165,13 +168,9 @@ class _DriveScreenState extends State<DriveScreen> {
 
   void _emergencyStop() {
     HapticFeedback.heavyImpact();
-    setState(() {
-      _stick = Offset.zero;
-      _armHeld = null;
-    });
+    setState(() => _stick = Offset.zero);
     _sentZero = true;
-    _pi?.stop().catchError((_) => <String, dynamic>{});
-    _pi?.armStop().catchError((_) => <String, dynamic>{}); // STOP also stops the arm
+    _pi?.stop().catchError((_) => <String, dynamic>{}); // wheels only; the arm stops on release of Up/Down
   }
 
   @override
@@ -258,28 +257,13 @@ class _DriveScreenState extends State<DriveScreen> {
     }
   }
 
-  Future<void> _confirmRaised() async {
-    final pi = _pi;
-    if (pi == null || !_armState.canConfirmRaised) return;
-    final confirmed = await _showArmConfirmSheet(
-      title: 'Confirm arm raised',
-      body: 'AgriBot cannot measure where the arm is. Only continue if you can see the robot right now and have checked that:',
-      checks: const ['The arm is fully raised', 'The pH probe is clear of the ground', 'Nothing on the arm is moving'],
-      footnote: 'This records your visual check and unlocks the wheels. It is not a position measurement. '
-          'The robot refuses it if the arm controller is offline or a servo is still running.',
-      action: 'Confirm and unlock wheels',
-    );
-    if (confirmed != true || !mounted) return;
-    await _runArmRequest(() => pi.armConfirmRaised(_armToken), success: 'Arm confirmed raised. Wheels unlocked.');
-  }
-
   Future<void> _retract() async {
     final pi = _pi;
     if (pi == null || !_armState.canRetract) return;
     final confirmed = await _showArmConfirmSheet(
       title: 'Retract the arm',
       body: "Runs the robot's commissioned retract sequence back to the rest pose. Before starting, check that:",
-      checks: const ['Hands and objects are clear of the arm', 'The robot is not moving'],
+      checks: const ['Hands and objects are clear of the arm'],
       footnote: 'The position is an estimate from timed moves. Watch the arm and press STOP if anything looks wrong.',
       action: 'Start retract',
     );
@@ -337,7 +321,7 @@ class _DriveScreenState extends State<DriveScreen> {
         : !_reachable
             ? ('Connecting to $_ip…', PillTone.warn)
             : _driveBlocked != null
-                ? ('Wheels locked', PillTone.warn)
+                ? ('Drive refused', PillTone.warn)
                 : _driveSource == 'gamepad'
                     ? ('Controller driving', PillTone.good)
                     : ('Connected', PillTone.good);
@@ -478,7 +462,7 @@ class _DriveScreenState extends State<DriveScreen> {
                     const SizedBox(height: 14),
                     Semantics(
                       button: true,
-                      label: 'Stop wheels and arm',
+                      label: 'Stop wheels',
                       child: GestureDetector(
                         onTap: _emergencyStop,
                         child: Container(
@@ -505,7 +489,7 @@ class _DriveScreenState extends State<DriveScreen> {
     );
   }
 
-  /// Frosted arm bar: status line, then Up / Down (hold), Retract and Arm Raised.
+  /// Frosted arm bar: status line, then Up / Down (hold) and Retract.
   Widget _armPanel() {
     final state = _armState;
     return _Glass(
@@ -537,8 +521,6 @@ class _DriveScreenState extends State<DriveScreen> {
                 Expanded(child: _actionButton('Retract', Icons.u_turn_left, _retract, enabled: true)),
                 const SizedBox(width: 6),
               ],
-              Expanded(child: _actionButton('Arm raised', Icons.verified_outlined, _confirmRaised, enabled: state.canConfirmRaised)),
-              const SizedBox(width: 6),
             ]),
           ],
         ]),
@@ -596,7 +578,7 @@ class _DriveScreenState extends State<DriveScreen> {
   }
 }
 
-/// One-line frosted note under the sensor chips (demo data, wheel lock, controller).
+/// One-line frosted note under the sensor chips (demo data, drive refusals, controller).
 class _GlassNote extends StatelessWidget {
   const _GlassNote({required this.icon, required this.text});
   final IconData icon;
@@ -670,7 +652,7 @@ class _ArmTokenSheetState extends State<_ArmTokenSheet> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const _SheetHeader(
                 title: 'Arm control token',
-                subtitle: 'Needed for Arm Up/Down, Retract and Arm Raised. Use the AGRIBOT_LOCAL_TOKEN set on the robot. It is stored securely on this phone.',
+                subtitle: 'Needed for Arm Up/Down and Retract. Use the AGRIBOT_LOCAL_TOKEN set on the robot. It is stored securely on this phone.',
               ),
               const SizedBox(height: 8),
               AgriTextField(

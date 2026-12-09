@@ -12,7 +12,7 @@ import numpy as np
 
 from agribot import drive as drive_module
 from agribot.backend import BackendClient, BackendError
-from agribot.drive import Drive, DriveBlocked, arcade
+from agribot.drive import Drive, arcade
 
 from fakes import make_config
 
@@ -98,15 +98,6 @@ class DriveTests(unittest.TestCase):
         self.assertEqual(left.last, ("forward", 0.5))
         drive.set(0, 0, source="app")
         self.assertEqual(drive.source, "gamepad")
-
-    def test_interlock_blocks_motion_but_not_stop(self):
-        drive, left, _ = make_drive()
-        drive.block_reason = lambda: "pH probe is inserted"
-        with self.assertRaises(DriveBlocked):
-            drive.set(1, 1)
-        self.assertNotIn("forward", [c[0] for c in left.calls])
-        drive.set(0, 0)  # zero is always fine
-        drive.stop()
 
     def test_close_stops_motors(self):
         drive, left, right = make_drive()

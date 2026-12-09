@@ -32,7 +32,6 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.rain_do_pin, 27)
         self.assertEqual((cfg.motor_left_forward, cfg.motor_left_backward, cfg.motor_left_enable), (5, 6, 12))
         self.assertEqual((cfg.motor_right_forward, cfg.motor_right_backward, cfg.motor_right_enable), (16, 26, 13))
-        self.assertTrue(cfg.drive_interlock)
 
     def test_bad_numbers_fall_back_with_warning(self):
         cfg = make_config({"AGRIBOT_PORT": "eighty", "DRIVE_MAX_SPEED": "5", "ARM_MODE": "yolo"})

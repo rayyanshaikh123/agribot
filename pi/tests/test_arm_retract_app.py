@@ -73,7 +73,6 @@ class RetractFromAppTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertTrue(bot.arm.last_result["ok"], bot.arm.last_result)
         self.assertEqual(bot.arm.probe, "retracted")
-        self.assertIsNone(bot.arm.drive_block_reason())
         self.assertFalse(bot.arm.state()["controls"]["retractAllowed"])  # nothing left to retract
 
 

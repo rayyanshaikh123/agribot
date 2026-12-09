@@ -28,7 +28,7 @@ from agribot.backend import BackendClient, BackendError
 from agribot.ble import BleProvisioner
 from agribot.config import CONFIG_WARNINGS, load_config
 from agribot.demo import DEMO_ROBOT_STATUS
-from agribot.drive import Drive, DriveBlocked, arcade
+from agribot.drive import Drive, arcade
 from agribot.esp32 import Esp32Error, Esp32Link
 from agribot.network import WifiManager
 from agribot.ph import PhProbe
@@ -55,8 +55,7 @@ class AgriBot:
         self.esp32 = Esp32Link(config, on_event=self._esp32_event, on_connect=self._esp32_connected)
         self.ph = PhProbe(config, self.esp32)
         self.drive = Drive(config)
-        self.arm = Arm(config, self.esp32, self.ph, is_driving=lambda: self.drive.moving)
-        self.drive.block_reason = self.arm.drive_block_reason
+        self.arm = Arm(config, self.esp32, self.ph)  # independent of the wheels
         self.sensors = SensorHub(config, ph=self.ph, link=self.esp32)
         self.detector = Detector(config)
         self.camera = Camera(config)
@@ -403,17 +402,14 @@ def make_handler(bot):
                 return self._send(200, {"success": True, "data": bot.arm.state()})
             if post and path == "/arm/stop":
                 return self._send(200, {"success": True, "data": bot.arm.stop("HTTP /arm/stop")})
-            if post and path in ("/arm/jog", "/arm/nudge", "/arm/confirm-raised", "/arm/neutral-test", "/arm/home", "/arm/retract", "/arm/insert", "/ph/measure"):
+            if post and path in ("/arm/jog", "/arm/nudge", "/arm/neutral-test", "/arm/home", "/arm/retract", "/arm/insert", "/ph/measure"):
                 self._authorize_motion()
-                if path in ("/arm/nudge", "/arm/confirm-raised", "/arm/retract") and not self._is_loopback() and not bot.cfg.arm_app_control:
+                if path in ("/arm/nudge", "/arm/retract") and not self._is_loopback() and not bot.cfg.arm_app_control:
                     raise Forbidden("Arm control from the app is off (ARM_APP_CONTROL=false).")
                 if path == "/arm/retract" and not self._is_loopback() and not bot.cfg.arm_commissioned:
                     raise ArmError("Retract from the app needs a commissioned arm (ARM_COMMISSIONED=true); use agribotctl.py on the Pi during commissioning.")
                 body = self._body()
-                if path == "/arm/confirm-raised":
-                    source = "pi" if self._is_loopback() else f"app {self.client_address[0]}"
-                    data = bot.arm.confirm_raised(body.get("confirm"), source=source)
-                elif path == "/arm/nudge":
+                if path == "/arm/nudge":
                     data = bot.arm.nudge(body.get("direction"))
                 elif path == "/arm/jog":
                     data = bot.arm.jog(body.get("axis"), body.get("speed"), body.get("ms"))
@@ -437,7 +433,7 @@ def make_handler(bot):
                 self._send(400, {"success": False, "message": str(error)})
             except Forbidden as error:
                 self._send(403, {"success": False, "message": str(error)})
-            except (DriveBlocked, ArmError) as error:
+            except ArmError as error:
                 self._send(409, {"success": False, "message": str(error)})
             except KeyError as error:
                 self._send(404, {"success": False, "message": str(error).strip("'")})

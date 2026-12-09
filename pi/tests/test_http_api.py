@@ -34,8 +34,7 @@ def build_bot(env=None):
     bot.esp32 = link
     bot.ph = PhProbe(cfg, link)
     bot.drive = Drive(cfg, motors=(FakeMotor(), FakeMotor()))
-    bot.arm = Arm(cfg, link, bot.ph, is_driving=lambda: bot.drive.moving)
-    bot.drive.block_reason = bot.arm.drive_block_reason
+    bot.arm = Arm(cfg, link, bot.ph)
     bot.sensors.ph, bot.sensors.link = bot.ph, link
     return bot
 
@@ -145,13 +144,12 @@ class HttpApiTests(unittest.TestCase):
         self.assertIn("auto", body["message"])
         self.assertEqual(self.json_call("POST", "/arm/stop")[0], 200)
 
-    def test_drive_blocked_while_probe_down(self):
+    def test_drive_not_blocked_by_arm_state(self):
         self.bot.arm.probe = "inserted"
         try:
             self.bot.drive._stopped_at = 0
             status, body = self.json_call("POST", "/drive", {"throttle": 0.5, "turn": 0})
-            self.assertEqual(status, 409)
-            self.assertIn("probe", body["message"])
+            self.assertEqual(status, 200, body)
             self.assertEqual(self.json_call("POST", "/drive/stop", {})[0], 200)
         finally:
             self.bot.arm.probe = "unknown"

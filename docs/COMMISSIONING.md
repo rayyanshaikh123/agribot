@@ -109,7 +109,8 @@ remove both lines (or set `DHT_BACKEND=auto`, `SENSOR_DEMO_MODE=false`) and rest
 Software-verified (tests): pin mapping matches §1, left/right direction logic, PWM capped at
 `DRIVE_MAX_SPEED`, non-finite/invalid input rejected and stops the wheels, explicit stop
 latches for 0.4 s over in-flight commands, app watchdog stops after `DRIVE_TIMEOUT_MS` (600 ms),
-PS5 controller has priority while in use, arm interlock blocks motion (never stop).
+PS5 controller has priority while in use. Driving is independent of the arm: arm state never
+blocks the wheels and driving never blocks the arm.
 
 Physical procedure — **only with the operator present**:
 1. Put the robot on a stand so **all four wheels are clear of the ground**. Keep hands, cables
@@ -219,7 +220,7 @@ Mapping (configurable, not yet verified): servo 1 / ESP32 GPIO26 = **elbow**, se
 **wrist**, shoulder never commanded. **Up** = elbow `ARM_UP_ELBOW_DIR` and wrist `ARM_UP_WRIST_DIR`
 (opposite by default), started together (firmware `MOVE2`); **Down** reverses both. Each nudge is
 `ARM_NUDGE_SPEED` % for `ARM_NUDGE_MS` ms (≤ 40 % / 400 ms); the app repeats nudges while the
-button is held and sends STOP on release; the red STOP stops wheels and arm.
+button is held and sends STOP on release; the red STOP stops the wheels only (releasing Up/Down stops the arm).
 1. From the Pi first: `agribotctl.py up`, then `agribotctl.py down` (one nudge each). If "up"
    moves the probe down, swap both signs (`ARM_UP_ELBOW_DIR=-1`, `ARM_UP_WRIST_DIR=1`); if the
    elbow and wrist fight each other instead of lifting together, flip only the wrongly-turning
@@ -227,18 +228,18 @@ button is held and sends STOP on release; the red STOP stops wheels and arm.
 2. Enable the app: set a strong `AGRIBOT_LOCAL_TOKEN`, `ARM_APP_CONTROL=true`, restart; in the
    app's Drive screen tap the **key** icon on the Arm bar and enter the token (stored in the iOS
    Keychain). The buttons stay disabled, with the reason shown, unless the robot reports app
-   control on and an arm mode that allows motion. **Arm raised** appears enabled only while the
-   wheels are locked by the arm and the ESP32 is connected; **Retract** appears only for a
+   control on and an arm mode that allows motion. **Retract** appears only for a
    commissioned (`ARM_COMMISSIONED=true`), homed arm.
 3. Test hold/release, release mid-move (must stop at once), STOP button, and Wi-Fi loss while
    holding (the current nudge ends by itself within `ARM_NUDGE_MS`; the ESP32 disarms after 2.5 s).
 Nudges are timed open-loop moves: they never establish a position, and after any nudge the probe
-state is `partial` (wheels locked) until the arm is retracted or re-homed.
+state is `partial` until the arm is retracted or re-homed. This does not affect driving.
 
 ### 5.6 Sign-off
 Only when 5.2–5.5 passed: set `ARM_COMMISSIONED=true`, `ARM_MODE=auto`, calibrate pH (§4.3),
 restart, `home`, then `agribotctl.py measure` with supervision (`agribotctl.py watch`). A STOP
-during the sequence leaves the arm where it is and locks the wheels until retract/re-home.
+during the sequence leaves the arm where it is (probe possibly in the soil) until retract/re-home. The wheels are
+not locked: retract the arm before driving away.
 
 ## 6. Soil-moisture sensor — prepared, not installed
 

@@ -11,8 +11,6 @@ Map<String, dynamic> arm({
   bool commissioned = false,
   bool appControl = true,
   bool nudgeAllowed = true,
-  bool driveLocked = false,
-  bool confirmRaisedAllowed = true,
   bool retractAllowed = false,
 }) =>
     {
@@ -20,12 +18,10 @@ Map<String, dynamic> arm({
       'mode': 'manual',
       'commissioned': commissioned,
       'operation': operation,
-      'probe': driveLocked ? 'partial' : 'unknown',
+      'probe': 'unknown',
       'controls': {
         'appControl': appControl,
         'nudgeAllowed': nudgeAllowed,
-        'driveLocked': driveLocked,
-        'confirmRaisedAllowed': confirmRaisedAllowed,
         'retractAllowed': retractAllowed,
       },
     };
@@ -45,7 +41,7 @@ void main() {
         ('motion disabled', 'disabled'),
         ('config error', 'settings error'),
       ]) {
-        final s = ArmPanelState.from(arm(status: status, driveLocked: true), hasToken: true);
+        final s = ArmPanelState.from(arm(status: status), hasToken: true);
         expect(s.anyEnabled, isFalse, reason: status);
         expect(s.message, contains(text), reason: status);
       }
@@ -65,18 +61,14 @@ void main() {
       final s = ArmPanelState.from(arm(), hasToken: true);
       expect(s.canNudge, isTrue);
       expect(s.canRetract, isFalse);
-      expect(s.canConfirmRaised, isFalse); // nothing locked, nothing to confirm
       expect(s.message, contains('not commissioned'));
       expect(s.tone, PillTone.warn);
     });
 
-    test('Arm Raised only when the robot reports a wheel lock it can verify', () {
-      final locked = ArmPanelState.from(arm(driveLocked: true), hasToken: true);
-      expect(locked.canConfirmRaised, isTrue);
-      expect(locked.wheelsLocked, isTrue);
-      expect(locked.message, contains('Wheels locked'));
-      final unverifiable = ArmPanelState.from(arm(driveLocked: true, confirmRaisedAllowed: false), hasToken: true);
-      expect(unverifiable.canConfirmRaised, isFalse);
+    test('arm panel never reports or depends on a wheel lock', () {
+      final s = ArmPanelState.from({...arm(), 'probe': 'partial'}, hasToken: true);
+      expect(s.canNudge, isTrue);
+      expect(s.message, isNot(contains('Wheels locked')));
     });
 
     test('Retract only when the robot offers it', () {

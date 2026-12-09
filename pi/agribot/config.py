@@ -162,7 +162,6 @@ class Config:
     arm_retract_speed: int
     arm_axis1_limits: str  # "min:max" in estimate units, measured after homing
     arm_axis2_limits: str
-    drive_interlock: bool
     # Vision.
     model_path: Path
     confidence: float
@@ -308,7 +307,6 @@ def load_config():
         arm_retract_speed=_clamped(_int("ARM_RETRACT_SPEED", 30), 5, 100),
         arm_axis1_limits=_env("ARM_AXIS1_LIMITS"),
         arm_axis2_limits=_env("ARM_AXIS2_LIMITS"),
-        drive_interlock=_flag("DRIVE_INTERLOCK", "true"),
         model_path=_path("MODEL_PATH", str(REPO_ROOT / "ai" / "models" / "weights" / "best.onnx")),
         confidence=_clamped(_float("CONFIDENCE_THRESHOLD", 0.35), 0.01, 0.99),
         iou=_clamped(_float("IOU_THRESHOLD", 0.45), 0.01, 0.99),

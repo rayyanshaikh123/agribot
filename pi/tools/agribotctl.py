@@ -16,7 +16,6 @@ so it never fights the service for hardware. Run it on the Pi:
 Motion (needs ARM_MODE=manual or auto; read docs/COMMISSIONING.md first):
   python3 tools/agribotctl.py neutral AXIS VALUE MS  # hold a raw value near stop (e.g. neutral 1 95 2000) to find the true stop
   python3 tools/agribotctl.py up | down          # one Arm Up / Arm Down nudge (elbow + wrist together)
-  python3 tools/agribotctl.py raised            # confirm arm raised + probe clear (releases the wheel lock)
   python3 tools/agribotctl.py jog AXIS SPEED MS  # e.g. jog 1 -20 200  (caps: ARM_JOG_MAX_SPEED/ARM_JOG_MAX_MS)
   python3 tools/agribotctl.py home [AXIS ...]    # declare: arm is fully retracted NOW
   python3 tools/agribotctl.py retract
@@ -101,11 +100,6 @@ def main():
             sys.exit("usage: jog AXIS SPEED MS   (e.g. jog 1 -20 200)")
         axis, speed, ms = (int(p) for p in params)
         return show(*call(args, "POST", "/arm/jog", {"axis": axis, "speed": speed, "ms": ms}))
-    if cmd == "raised":
-        answer = input("Have you LOOKED at the arm: raised, probe off the ground, nothing moving? Type 'yes': ")
-        if answer.strip().lower() != "yes":
-            sys.exit("Not confirmed; wheels stay locked.")
-        return show(*call(args, "POST", "/arm/confirm-raised", {"confirm": "raised-and-clear"}))
     if cmd in ("up", "down"):
         return show(*call(args, "POST", "/arm/nudge", {"direction": cmd}))
     if cmd == "neutral":

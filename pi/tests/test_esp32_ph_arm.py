@@ -209,11 +209,11 @@ class ArmWorkflowTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def make(self, mode="auto", fw=None, driving=False, env=None):
+    def make(self, mode="auto", fw=None, env=None):
         cfg = make_config({**calibrated_env(mode), **(env or {})})
         link = FakeLink(fw or FakeFirmware())
         ph = PhProbe(cfg, link)
-        arm = Arm(cfg, link, ph, is_driving=lambda: driving)
+        arm = Arm(cfg, link, ph)
         arm.on_connect()
         return arm, link.fw
 
@@ -284,7 +284,6 @@ class ArmWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ArmError, "stopped early: limit"):
             arm.insert(background=False)
         self.assertEqual(arm.probe, "partial")
-        self.assertIsNotNone(arm.drive_block_reason())  # wheels locked until resolved
         self.assertFalse(fw.armed)
 
     def test_stop_aborts_running_workflow_and_stays_still(self):
@@ -304,7 +303,6 @@ class ArmWorkflowTests(unittest.TestCase):
         self.assertEqual(steps["settle"], "failed")
         self.assertEqual(steps["retract"], "skipped")  # explicit stop: no automatic motion
         self.assertIn(arm.probe, ("inserted", "partial"))
-        self.assertIn("pH probe", arm.drive_block_reason())
 
     def test_esp32_reboot_forgets_home(self):
         arm, fw = self.make()
@@ -315,10 +313,7 @@ class ArmWorkflowTests(unittest.TestCase):
         with self.assertRaises(ArmError):
             arm.insert(background=False)
 
-    def test_busy_and_driving_interlocks(self):
-        arm, _ = self.make(driving=True)
-        with self.assertRaisesRegex(ArmError, "driving"):
-            arm.home()
+    def test_busy_interlock(self):
         arm2, _ = self.make()
         arm2._op_lock.acquire()
         arm2.operation = "measure"

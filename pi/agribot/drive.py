@@ -9,8 +9,8 @@ Safety: the motors stop when no app command arrives for DRIVE_TIMEOUT_MS, when
 the controller disconnects, when the service exits, and on any stop request.
 A stop also latches for STOP_LATCH_SECONDS so a drive request that was already
 in flight cannot restart the wheels right after an emergency stop. Non-finite
-or non-numeric speeds are rejected. While the pH probe may be in the soil the
-arm interlock refuses motion (stop is always accepted).
+or non-numeric speeds are rejected. Driving is independent of the pH arm: arm
+state never blocks the wheels, and drive commands never stop the arm.
 """
 
 import math
@@ -19,10 +19,6 @@ import time
 
 GAMEPAD_NAMES = ("dualsense", "wireless controller", "ps5", "playstation")
 STOP_LATCH_SECONDS = 0.4
-
-
-class DriveBlocked(RuntimeError):
-    pass
 
 
 def _clamp(value, low=-1.0, high=1.0):
@@ -46,7 +42,6 @@ class Drive:
     def __init__(self, config, motors=None):
         self.cfg = config
         self.error = None
-        self.block_reason = lambda: None  # set by the service (arm interlock)
         self._stopped_at = 0.0
         self.left = self.right = 0.0
         self.source = None
@@ -96,11 +91,6 @@ class Drive:
     def set(self, left, right, source="app"):
         """Set wheel speeds. The controller wins over the app while it is in use."""
         left, right = _clamp(left), _clamp(right)
-        if left or right:
-            reason = self.block_reason()
-            if reason:
-                self.stop()
-                raise DriveBlocked(f"Driving blocked: {reason}")
         with self._lock:
             now = time.monotonic()
             if (left or right) and source != "gamepad" and now - self._stopped_at < STOP_LATCH_SECONDS:
@@ -141,8 +131,6 @@ class Drive:
         while not stop.wait(0.1):
             try:
                 self.check_watchdog()
-                if (self.left or self.right) and self.block_reason():
-                    self.stop()
             except Exception as error:  # keep the watchdog alive whatever happens
                 print(f"[drive] Watchdog error: {error!r}")
                 self.stop()
@@ -197,10 +185,7 @@ class Drive:
                     turn = axes[codes.ABS_RX] if abs(axes[codes.ABS_RX]) > dead else axes[codes.ABS_X]
                     throttle = 0.0 if abs(throttle) < dead else throttle
                     turn = 0.0 if abs(turn) < dead else turn
-                    try:
-                        self.set(*arcade(throttle, turn), source="gamepad")
-                    except DriveBlocked:
-                        pass  # interlock already stopped the wheels
+                    self.set(*arcade(throttle, turn), source="gamepad")
             except OSError:
                 pass  # controller switched off or out of range
             finally:

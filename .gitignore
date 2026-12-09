@@ -43,3 +43,9 @@ ai/model.env
 
 # Extracted copy of a .pt archive (repack with: zip -0 -r ai/models/weights/best.pt best)
 best/
+
+# Python / firmware build output
+__pycache__/
+*.pyc
+*.bak
+esp32/**/build/

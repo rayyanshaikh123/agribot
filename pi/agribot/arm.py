@@ -55,12 +55,7 @@ NEUTRAL_TEST_MAX_MS = 3000
 STOP_LATCH_SECONDS = 0.5  # after a stop, nudges are refused briefly (late in-flight requests)
 NUDGE_DIRECTIONS = ("up", "down")
 MODES = ("disabled", "manual", "auto")
-PROBE_STATES = ("unknown", "retracted", "moving", "inserted", "partial", "clear")
-# "clear" = an operator visually confirmed the arm is raised and the probe is off
-# the ground, while the firmware reported both servos stopped and disarmed. It is
-# NOT a measured position: it only releases the wheel lock, and does not count
-# as home/retracted for automatic insertion.
-CONFIRM_RAISED_PHRASE = "raised-and-clear"
+PROBE_STATES = ("unknown", "retracted", "moving", "inserted", "partial")
 
 
 class ArmError(RuntimeError):
@@ -142,11 +137,10 @@ class Workflow:
 
 
 class Arm:
-    def __init__(self, config, link, ph, is_driving=lambda: False):
+    def __init__(self, config, link, ph):
         self.cfg = config
         self.link = link
         self.ph = ph
-        self.is_driving = is_driving
         self.mode = config.arm_mode if config.arm_mode in MODES else "disabled"
         self.config_error = None
         self.insert_steps = []
@@ -160,7 +154,6 @@ class Arm:
         self._abort = threading.Event()
         self._op_lock = threading.Lock()
         self._stopped_at = 0.0
-        self.last_confirmation = None
         try:
             self.insert_steps = parse_steps(config.arm_insert_steps)
             for axis, text in ((1, config.arm_axis1_limits), (2, config.arm_axis2_limits)):
@@ -252,12 +245,8 @@ class Arm:
                 "nudgeAllowed": self.mode in ("manual", "auto") and self.available,
                 "nudge": {"speed": self.cfg.arm_nudge_speed, "ms": self.cfg.arm_nudge_ms},
                 "up": {"elbow(servo1)": self.cfg.arm_up_elbow_dir, "wrist(servo2)": self.cfg.arm_up_wrist_dir},
-                "driveLocked": self.drive_block_reason() is not None,
-                "confirmRaisedAllowed": (self.mode in ("manual", "auto") and self.available and not self.operation
-                                         and self.probe not in ("inserted", "moving")),
                 "retractAllowed": self.retract_allowed((firmware or {}).get("axes")),
             },
-            "lastConfirmation": self.last_confirmation,
             "probe": self.probe,
             "operation": self.operation,
             "workflow": self.workflow.as_dict() if self.workflow else None,
@@ -269,17 +258,6 @@ class Arm:
             "lastStopEvent": self.last_stop_event,
             "faults": self.faults[-10:],
         }
-
-    def drive_block_reason(self):
-        """Reason the wheels must not move (probe could be in the soil), or None."""
-        if not self.cfg.drive_interlock or not self.link.enabled:
-            return None
-        if self.operation:
-            return f"arm busy ({self.operation})"
-        if self.probe in ("inserted", "moving", "partial"):
-            return (f"pH probe is {self.probe}: retract or re-home the arm, or confirm it is raised "
-                    "(app: Arm Raised) before driving")
-        return None
 
     def _fault(self, message):
         self.faults.append({"at": now_iso(), "message": message})
@@ -388,11 +366,7 @@ class Arm:
             raise ArmError(f"ESP32 not connected: {self.link.error}")
         if not self._op_lock.acquire(blocking=False):
             raise ArmError(f"Arm busy ({self.operation})")
-        self.operation = name  # from here on the drive interlock is active
-        if self.is_driving():
-            self.operation = None
-            self._op_lock.release()
-            raise ArmError("Robot is driving: stop the wheels before moving the arm")
+        self.operation = name
         self._abort.clear()
 
     def _finish(self, name, outcome, error=None):
@@ -464,7 +438,7 @@ class Arm:
             raise ArmError(f"jog needs axis 1|2, speed -{max_speed}..{max_speed} (not 0), ms 1..{max_ms} (ARM_JOG_MAX_SPEED/ARM_JOG_MAX_MS)")
 
         def body():
-            self.probe = "partial"  # any jog leaves the known pose; wheels locked until retract/home
+            self.probe = "partial"  # any jog leaves the known pose until retract/home
             pos = self._move(axis, speed, ms)
             return {"axis": axis, "pos": pos}
 
@@ -482,63 +456,12 @@ class Arm:
         ms = self.cfg.arm_nudge_ms
 
         def body():
-            # Timed motion: the pose is not known any more and the probe may be
-            # down, so the wheels stay locked until a retract or re-home.
+            # Timed motion: the pose is not known any more until a retract or re-home.
             self.probe = "partial"
             pos = self._move2(elbow, wrist, ms)
             return {"direction": direction, "elbowSpeed": elbow, "wristSpeed": wrist, "ms": ms, "pos": pos}
 
         return self._execute("nudge", "manual", body)
-
-    def confirm_raised(self, confirmation, source="unknown"):
-        """Operator confirms the arm is raised and the probe is clear of the ground.
-
-        Accepted only if: the exact confirmation phrase is sent, ARM_MODE allows
-        manual control, the ESP32 is connected, no arm operation is running, the
-        wheels are stopped, the probe is not known to be inserted, and a FRESH
-        firmware STATUS shows motion disarmed and both servos stopped. Nothing is
-        sent that could move a servo. The firmware cannot measure position, so
-        this records an operator statement; it never fakes a home position."""
-        if confirmation != CONFIRM_RAISED_PHRASE:
-            raise ArmError(f'Explicit confirmation required: send "confirm": "{CONFIRM_RAISED_PHRASE}"')
-        self._require_mode("manual")
-        if not self.link.enabled:
-            raise ArmError("ESP32_ENABLED=false: arm state cannot be verified; wheels stay locked")
-        if not self.link.connected:
-            raise ArmError(f"ESP32 not connected ({self.link.error}): cannot verify the servos are stopped; wheels stay locked")
-        if self.probe in ("inserted", "moving"):
-            raise ArmError(f"probe is {self.probe} according to the last sequence: use Retract instead")
-        if self.is_driving():
-            raise ArmError("Robot is driving: stop the wheels first")
-        if not self._op_lock.acquire(blocking=False):
-            raise ArmError(f"Arm busy ({self.operation}); wheels stay locked")
-        self.operation = "confirm_raised"
-        try:
-            try:
-                status = self.link.request("STATUS", timeout=1.0)  # fresh, never cached
-            except Esp32Error as error:
-                raise ArmError(f"could not read the firmware state ({error}); wheels stay locked") from None
-            axes = status.get("axes")
-            problems = []
-            if status.get("armed") is not False:
-                problems.append("firmware motion is armed")
-            if not isinstance(axes, list) or sorted(a.get("axis") for a in axes if isinstance(a, dict)) != [1, 2]:
-                problems.append("firmware did not report both servos")
-            else:
-                problems += [f"servo {a['axis']} is moving" for a in axes if a.get("moving") is not False]
-            if problems:
-                self._fault("Arm Raised confirmation rejected: " + "; ".join(problems))
-                raise ArmError("Not safe to confirm: " + "; ".join(problems) + "; wheels stay locked")
-            previous = self.probe
-            self.probe = "clear"
-            self.last_confirmation = {"at": now_iso(), "source": source, "previousProbe": previous,
-                                      "firmwareUptimeMs": status.get("up"), "note": "operator visual confirmation; position not measured"}
-            print(f"[arm] Operator confirmed arm raised and probe clear (via {source}; was {previous}); wheel lock released")
-        finally:
-            self.operation = None
-            self._op_lock.release()
-        # Evaluated after the operation ended, so it reflects the real lock state.
-        return {"probe": self.probe, "driveLocked": self.drive_block_reason() is not None, "confirmation": self.last_confirmation}
 
     def neutral_test(self, axis, value, ms):
         """Hold one raw servo value near neutral for a short time to find the true
