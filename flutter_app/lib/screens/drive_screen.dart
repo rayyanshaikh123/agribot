@@ -19,7 +19,8 @@ import '../widgets/common.dart';
 /// Arm panel: hold Up/Down to move the pH-probe arm (elbow + wrist together, in
 /// short capped nudges); releasing stops it. Only enabled when the robot reports
 /// ARM_APP_CONTROL=true and an arm mode that allows motion, and a token is set
-/// (long-press "ARM").
+/// (long-press "ARM"). Driving and the arm are independent: either can be used
+/// while the other is moving, and the STOP button stops the wheels only.
 class DriveScreen extends StatefulWidget {
   const DriveScreen({super.key});
 
@@ -137,91 +138,7 @@ class _DriveScreenState extends State<DriveScreen> {
     if (_armControls['appControl'] != true) return 'App control off';
     if (_armToken.isEmpty) return 'Long-press ARM to set token';
     if (_armError != null) return _armError!;
-    if (_armControls['driveLocked'] == true) return 'Wheels locked: confirm Arm Raised';
     return 'Hold to move';
-  }
-
-  /// Enabled only when the robot says a confirmation can be checked (ESP32 connected,
-  /// manual mode, nothing running), the wheels are locked by the arm, and a token is set.
-  bool get _raisedEnabled =>
-      _pi != null &&
-      _armHeld == null &&
-      _armToken.isNotEmpty &&
-      _armControls['appControl'] == true &&
-      _armControls['confirmRaisedAllowed'] == true &&
-      _armControls['driveLocked'] == true;
-
-  Future<void> _confirmRaised() async {
-    final pi = _pi;
-    if (pi == null || !_raisedEnabled) return;
-    var checked = false;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Confirm arm raised'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text(
-              'AgriBot cannot measure where the arm is. Only continue if you can see the robot right now '
-              'and have checked that:\n\n'
-              '• the arm is fully raised,\n'
-              '• the pH probe is clear of the ground,\n'
-              '• nothing on the arm is moving.\n\n'
-              'Confirming unlocks the wheels. The robot rejects it if the arm controller is offline or a servo is still running.',
-            ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: checked,
-              onChanged: (value) => setDialogState(() => checked = value ?? false),
-              title: const Text('I have visually checked the arm and probe'),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            TextButton(onPressed: checked ? () => Navigator.pop(context, true) : null, child: const Text('Confirm')),
-          ],
-        ),
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    try {
-      await pi.armConfirmRaised(_armToken);
-      if (!mounted) return;
-      setState(() => _armError = null);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Arm confirmed raised. Wheels unlocked.')));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Not confirmed, wheels stay locked: ${e.toString().replaceFirst('Exception: ', '')}')),
-      );
-    }
-    _pollStatus();
-  }
-
-  Widget _raisedButton() {
-    final enabled = _raisedEnabled;
-    return Semantics(
-      button: true,
-      label: 'Confirm arm raised',
-      child: GestureDetector(
-        onTap: enabled ? _confirmRaised : null,
-        child: Container(
-          width: 76,
-          margin: const EdgeInsets.only(top: 2, bottom: 2),
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-            border: Border.all(color: enabled ? AgriColors.mint : Colors.white24),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            'Arm Raised',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: enabled ? AgriColors.mint : Colors.white38, fontSize: 11, fontWeight: FontWeight.w800),
-          ),
-        ),
-      ),
-    );
   }
 
   /// Repeats short capped nudges while the button is held; each one ends by itself on the Pi.
@@ -319,15 +236,12 @@ class _DriveScreenState extends State<DriveScreen> {
     }
   }
 
+  /// Stops the wheels only. The arm is controlled separately (it stops when Up/Down is released).
   void _emergencyStop() {
     HapticFeedback.heavyImpact();
-    setState(() {
-      _stick = Offset.zero;
-      _armHeld = null;
-    });
+    setState(() => _stick = Offset.zero);
     _sentZero = true;
     _pi?.stop().catchError((_) => <String, dynamic>{});
-    _pi?.armStop().catchError((_) => <String, dynamic>{}); // STOP also stops the arm
   }
 
   @override
@@ -503,7 +417,6 @@ class _DriveScreenState extends State<DriveScreen> {
                           ),
                           _armButton('up', Icons.keyboard_arrow_up),
                           _armButton('down', Icons.keyboard_arrow_down),
-                          _raisedButton(),
                           SizedBox(
                             width: 76,
                             child: Text(
