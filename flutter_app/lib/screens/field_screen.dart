@@ -24,6 +24,7 @@ import '../widgets/forecast_card.dart';
 import 'farm_profile_sheet.dart';
 import 'home_shell.dart';
 import 'scan_image.dart';
+import 'scan_screen.dart';
 
 /// The farmer's field, top to bottom: this week's verdict, the week, what to do,
 /// the latest scan, where the field is, and the robot's readings when it has any.
@@ -111,7 +112,15 @@ class FieldScreen extends StatelessWidget {
         _Pad(
           child: SectionHeader('Latest scan', action: 'Scan a leaf', onAction: () => HomeShell.switchTab(context, HomeShell.lensTab)),
         ),
-        _Pad(child: _LatestScan(scan: robot.latestScan, onTap: () => HomeShell.switchTab(context, HomeShell.lensTab))),
+        _Pad(
+          child: _LatestScan(
+            scan: robot.latestScan,
+            // A robot scan opens its photo and details; with no scan, or a Lens one, the farmer scans a leaf.
+            onTap: () => robot.latestScan != null && !robot.latestScan!.fromLens
+                ? openScanDetails(context, robot.latestScan!)
+                : HomeShell.switchTab(context, HomeShell.lensTab),
+          ),
+        ),
         if (robot.scans.length > 1) ...[
           const SizedBox(height: 12),
           _Pad(child: _ScanHistory(scans: robot.scans)),

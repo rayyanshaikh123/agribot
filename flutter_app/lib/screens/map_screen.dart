@@ -249,6 +249,17 @@ class _MapScreenState extends State<MapScreen> {
         context.read<RobotController>().loadMap(near: farmAt);
       });
     }
+    // A find another tab asked to show (the disease alert's "Map"): frame it and open it.
+    if (widget.active && _ready && robot.mapFocus != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final find = context.read<RobotController>().takeMapFocus();
+        if (!mounted || find?.point == null) return;
+        _fitTo([find!.point!], maxZoom: 19.5);
+        if (_mode == _Mode.edge) return; // keep the edge being marked; the camera alone shows the find
+        if (_mode == _Mode.guide) _stopGuide();
+        _openFind(find);
+      });
+    }
     if (farm != null && live.demo && live.demoAnchor != _demoSpot(farm)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _location.setDemoAnchor(_demoSpot(farm)));
     }

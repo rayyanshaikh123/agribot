@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme.dart';
+import '../models/robot.dart';
 import '../services/live_location.dart';
 import '../state/auth_controller.dart';
+import '../state/robot_controller.dart';
+import '../widgets/disease_alert.dart';
 import 'ask_screen.dart';
 import 'field_screen.dart';
 import 'lens_screen.dart';
 import 'map_screen.dart';
 import 'robot_screen.dart';
+import 'scan_screen.dart';
 
 /// Main app: five labelled tabs. The labels matter more than icons for a first-time farmer.
 class HomeShell extends StatefulWidget {
@@ -26,15 +30,25 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   void _select(int index) => setState(() => _index = index);
 
+  void _openScan(CropScan scan) => openScanDetails(context, scan);
+
+  void _showOnMap(CropScan scan) {
+    context.read<RobotController>().focusOnMap(scan);
+    _select(HomeShell.mapTab);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _index, children: [
-        const FieldScreen(),
-        MapScreen(active: _index == HomeShell.mapTab),
-        LensScreen(active: _index == HomeShell.lensTab),
-        const AskScreen(),
-        const RobotScreen(),
+      body: Stack(children: [
+        IndexedStack(index: _index, children: [
+          const FieldScreen(),
+          MapScreen(active: _index == HomeShell.mapTab),
+          LensScreen(active: _index == HomeShell.lensTab),
+          const AskScreen(),
+          const RobotScreen(),
+        ]),
+        Positioned(top: 0, left: 0, right: 0, child: DiseaseAlertBanner(onOpen: _openScan, onMap: _showOnMap)),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,

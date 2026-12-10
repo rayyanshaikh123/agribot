@@ -11,8 +11,13 @@ import 'scan_image.dart';
 
 const _statusText = {'healthy': 'Healthy crop', 'disease': 'Disease detected', 'none': 'No leaves found'};
 
+/// Opens the robot's scans on [scan]: its photo, detections and what to do.
+void openScanDetails(BuildContext context, CropScan scan) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: ScanScreen(initial: scan))));
+
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key});
+  const ScanScreen({super.key, this.initial});
+  final CropScan? initial; // the scan to show first; null = the latest
   @override
   State<ScanScreen> createState() => _ScanScreenState();
 }
@@ -21,6 +26,15 @@ class _ScanScreenState extends State<ScanScreen> {
   CropScan? _selected; // a historic scan being viewed; null = latest
   bool _loadingScan = false;
   String? _lastLatestId;
+
+  @override
+  void initState() {
+    super.initState();
+    final robot = context.read<RobotController>();
+    _lastLatestId = robot.latestScan?.id;
+    final first = widget.initial;
+    if (first != null && first.id != robot.latestScan?.id) WidgetsBinding.instance.addPostFrameCallback((_) => _open(robot, first));
+  }
 
   Future<void> _open(RobotController robot, CropScan item) async {
     if (item.id == robot.latestScan?.id) {

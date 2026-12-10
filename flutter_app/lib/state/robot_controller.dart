@@ -42,6 +42,10 @@ class RobotController extends ChangeNotifier {
   int findingDays = 30;
   LatLng? _near;
   final Map<String, CommandState> commands = {'scan': const CommandState(CommandPhase.idle), 'publish': const CommandState(CommandPhase.idle)};
+  // A disease the robot just found, shown as a banner on every tab until the farmer opens or closes it.
+  CropScan? alert;
+  // A find the map tab should frame and open next time it is on screen.
+  CropScan? mapFocus;
 
   io.Socket? _socket;
   String? _sessionKey;
@@ -68,6 +72,9 @@ class RobotController extends ChangeNotifier {
       scans = [];
       findings = [];
       track = [];
+      alert = null;
+      mapFocus = null;
+      _alertedAt.clear();
       loading = true;
       _notify();
       return;
@@ -191,13 +198,7 @@ class RobotController extends ChangeNotifier {
       _extendTrack(presence!);
       _notify();
     });
-    socket.on('robot:detection', (data) {
-      final scan = CropScan.fromJson(Map<String, dynamic>.from(data as Map));
-      latestScan = scan;
-      scans = [scan.withoutImage(), ...scans.where((s) => s.id != scan.id)].take(12).toList();
-      if (scan.point != null) findings = [scan.withoutImage(), ...findings.where((s) => s.id != scan.id)];
-      _setCommand('scan', CommandState(CommandPhase.done, scan.label));
-    });
+    socket.on('robot:detection', (data) => receiveDetection(CropScan.fromJson(Map<String, dynamic>.from(data as Map))));
     socket.on('robot:command', (data) {
       final map = Map<String, dynamic>.from(data as Map);
       final type = _pendingIds.remove(map['id']);
@@ -207,6 +208,48 @@ class RobotController extends ChangeNotifier {
     });
     socket.connect();
     _socket = socket;
+  }
+
+  /// A scan the robot just sent over the socket: it becomes the latest scan, joins the map,
+  /// and raises the alert when it found a disease.
+  @visibleForTesting
+  void receiveDetection(CropScan scan) {
+    latestScan = scan;
+    scans = [scan.withoutImage(), ...scans.where((s) => s.id != scan.id)].take(12).toList();
+    if (scan.point != null) findings = [scan.withoutImage(), ...findings.where((s) => s.id != scan.id)];
+    if (scan.status == 'disease' && !scan.fromLens) {
+      // Auto-scans of the same sick plant would raise the same banner every few seconds: repeat a
+      // disease only after a while, unless the farmer pressed "Scan leaves now" and is waiting for it.
+      final asked = commands['scan']?.phase == CommandPhase.pending;
+      final last = _alertedAt[scan.label];
+      final now = DateTime.now();
+      if (asked || last == null || now.difference(last) >= alertRepeatAfter) {
+        alert = scan;
+        _alertedAt[scan.label] = now;
+      }
+    }
+    _setCommand('scan', CommandState(CommandPhase.done, scan.label));
+  }
+
+  static const alertRepeatAfter = Duration(minutes: 5);
+  final Map<String, DateTime> _alertedAt = {};
+
+  void dismissAlert() {
+    if (alert == null) return;
+    alert = null;
+    _notify();
+  }
+
+  /// Asks the map tab to frame [scan] and open it.
+  void focusOnMap(CropScan scan) {
+    mapFocus = scan;
+    _notify();
+  }
+
+  CropScan? takeMapFocus() {
+    final scan = mapFocus;
+    mapFocus = null;
+    return scan;
   }
 
   void _closeSocket() {
