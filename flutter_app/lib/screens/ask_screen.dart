@@ -43,7 +43,12 @@ class _AskScreenState extends State<AskScreen> {
     FocusScope.of(context).unfocus();
     final assistant = context.read<AssistantController>();
     final reply = await assistant.send(text);
-    if (reply != null && spoken && mounted) await _voice.speak(reply.text, assistant.lang);
+    if (reply != null && spoken && mounted) await _speak(reply.text, assistant.lang);
+  }
+
+  Future<void> _speak(String text, AssistantLang lang) async {
+    final notice = await _voice.speak(text, lang);
+    if (notice != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice), duration: const Duration(seconds: 8)));
   }
 
   Future<void> _toggleMic() async {
@@ -100,7 +105,7 @@ class _AskScreenState extends State<AskScreen> {
                   itemCount: count,
                   itemBuilder: (context, i) => i == assistant.messages.length
                       ? const _Thinking()
-                      : _Bubble(message: assistant.messages[i], onSpeak: (text) => _voice.speak(text, assistant.lang)),
+                      : _Bubble(message: assistant.messages[i], onSpeak: (text) => _speak(text, assistant.lang)),
                 ),
         ),
         if (assistant.scan != null) _ScanChip(scan: assistant.scan!, onClear: assistant.clearScan),
