@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { runAgent, systemPrompt, TOOL_SPECS } = require('../src/services/assistant');
+const { runAgent, systemPrompt, plainReply, TOOL_SPECS } = require('../src/services/assistant');
 const { treatmentPlan } = require('../src/data/treatments');
 
 // A scripted stand-in for the LLM: returns the queued replies in order and records each request.
@@ -78,6 +78,8 @@ test('system prompt carries the language, the date and the scan', () => {
   assert.match(prompt, /91%/);
   assert.match(prompt, /18% of the leaf/);
   assert.match(systemPrompt({ lang: 'xx', today: 'd' }), /English/, 'unknown language falls back to English');
+  assert.match(prompt, /English name in brackets/, 'Marathi answers keep the English disease name once');
+  assert.doesNotMatch(systemPrompt({ lang: 'en', today: 'd' }), /brackets/, 'English answers do not repeat the name in brackets');
 });
 
 test('treatment plans quote TNAU doses and scale per-acre ones', () => {
@@ -91,4 +93,11 @@ test('treatment plans quote TNAU doses and scale per-acre ones', () => {
   assert.equal(treatmentPlan('Healthy').chemical.length, 0);
   assert.equal(treatmentPlan('Powdery Mildew'), null);
   assert.equal(treatmentPlan('Late Blight').chemical[0].totalForField, undefined, 'no area, no total');
+});
+
+test('replies lose markdown but keep numbered steps and line breaks', () => {
+  const raw = '## उपचार\n\n1. **“Cyazofamid 34.5% SC: 80 ml प्रति एकर”** हे TNAU शिफारस आहे.  \n* gloves and mask\n2. Follow the label.';
+  assert.equal(plainReply(raw), 'उपचार\n\n1. “Cyazofamid 34.5% SC: 80 ml प्रति एकर” हे TNAU शिफारस आहे.\n- gloves and mask\n2. Follow the label.');
+  assert.equal(plainReply('Thiamethoxam 25 WG: 540 g for 2.7 acres'), 'Thiamethoxam 25 WG: 540 g for 2.7 acres', 'doses are untouched');
+  assert.equal(plainReply(null), '');
 });

@@ -31,10 +31,10 @@ const TOOL_SPECS = [
 function systemPrompt({ lang, scan, today }) {
   const lines = [
     `You are AgriBot, a friendly tomato-farming expert for Indian farmers. Today is ${today}.`,
-    `Reply in ${LANGUAGES[lang] ?? LANGUAGES.en}. Write disease names in that language with the English name in brackets once.`,
-    'Style: plain text that will be read aloud. No markdown symbols (no *, #, tables). At most 90 words. Short numbered steps for actions.',
+    `Reply in ${LANGUAGES[lang] ?? LANGUAGES.en}.${LANGUAGES[lang] && lang !== 'en' ? ' Write disease names in that language with the English name in brackets once.' : ''}`,
+    'Style: plain text that will be read aloud. No markdown symbols (no *, #, tables). At most 90 words; never mention the word count. Short numbered steps for actions.',
     'Facts: use tools for the farm, weather, scans, readings and treatments. Never guess them.',
-    'Doses: product names and doses ONLY from get_treatment, quoted exactly, saying they are TNAU recommendations. Never state any other number such as water volume, spray interval or plant spacing; say "follow the label" instead.',
+    'Doses: product names and doses ONLY from get_treatment, quoted exactly with the total for their field when it is given, saying they are TNAU recommendations. Never state any other number such as water volume, spray interval or plant spacing; say "follow the label" instead.',
     'Spraying: one product at a time, follow the label, wear gloves and a mask. Field hygiene first; spray when a disease is confirmed or risk is high.',
     'Symptoms described in words: match them to these signs, then call get_treatment. If unsure, ask the farmer to scan the leaf with AgriBot Lens.',
     '- Early Blight: brown spots with target-like rings, older lower leaves first',
@@ -87,6 +87,17 @@ async function runTool(toolbox, call) {
   }
 }
 
+// The app shows replies as plain text and reads them aloud: drop the markdown the model
+// sometimes writes anyway (bold, headings, bullets), keeping numbered steps and line breaks.
+function plainReply(text) {
+  return (text ?? '')
+    .replace(/\*\*|__/g, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[*-]\s+/gm, '- ')
+    .replace(/[ \t]+$/gm, '')
+    .trim();
+}
+
 // The agent loop. `chat` is llm.chat (or a fake in tests); `toolbox` maps tool names to functions.
 async function runAgent({ messages, lang = 'en', scan = null, toolbox, chat, today = new Date().toISOString().slice(0, 10) }) {
   const convo = [{ role: 'system', content: systemPrompt({ lang, scan, today }) }, ...messages];
@@ -94,7 +105,7 @@ async function runAgent({ messages, lang = 'en', scan = null, toolbox, chat, tod
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const { message, model } = await chat({ messages: convo, tools: TOOL_SPECS });
     const calls = message.tool_calls ?? [];
-    if (!calls.length) return { reply: (message.content ?? '').trim(), tools: used, model };
+    if (!calls.length) return { reply: plainReply(message.content), tools: used, model };
     convo.push({ role: 'assistant', content: message.content ?? null, tool_calls: calls });
     for (const call of calls) {
       used.push(call.function?.name);
@@ -103,7 +114,7 @@ async function runAgent({ messages, lang = 'en', scan = null, toolbox, chat, tod
   }
   // Out of tool steps: answer with what has been gathered.
   const { message, model } = await chat({ messages: convo });
-  return { reply: (message.content ?? '').trim(), tools: used, model };
+  return { reply: plainReply(message.content), tools: used, model };
 }
 
 function clampInt(value, min, max, fallback) {
@@ -146,4 +157,4 @@ function createToolbox(user) {
   };
 }
 
-module.exports = { runAgent, createToolbox, systemPrompt, compactTreatment, TOOL_SPECS, LANGUAGES };
+module.exports = { runAgent, createToolbox, systemPrompt, compactTreatment, plainReply, TOOL_SPECS, LANGUAGES };

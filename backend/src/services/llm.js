@@ -24,10 +24,18 @@ const PROVIDERS = {
 };
 
 class LlmError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code = null) {
     super(message);
     this.status = status;
+    this.code = code; // the provider's error code, e.g. Groq's tool_use_failed
   }
+}
+
+// Worth trying the next model: rate-limited (429), withdrawn (404), the provider's side failed
+// (5xx, timeouts), or the model wrote a tool call the provider could not parse (Groq answers
+// 400 tool_use_failed; another model usually gets it right). A bad key or request is not retried.
+function tryNextModel(error) {
+  return [429, 404].includes(error.status) || error.status >= 500 || (error.status === 400 && error.code === 'tool_use_failed');
 }
 
 function config() {
@@ -79,15 +87,14 @@ async function request(c, model, body) {
   } catch {}
   if (!response.ok) {
     const detail = json?.error?.message || text.slice(0, 200);
-    throw new LlmError(`AI service error (HTTP ${response.status}): ${detail}`, response.status);
+    throw new LlmError(`AI service error (HTTP ${response.status}): ${detail}`, response.status, json?.error?.code ?? null);
   }
   const message = json?.choices?.[0]?.message;
   if (!message) throw new LlmError('AI service returned no message.', 502);
   return { message, usage: json.usage ?? null, model };
 }
 
-// One chat-completions call. Moves down the fallback models when a model is rate-limited
-// (429) or no longer offered (404), e.g. a preview model that was withdrawn.
+// One chat-completions call. Moves down the fallback models while tryNextModel() says so.
 async function chat({ messages, tools, temperature = 0.3, maxTokens = 1500 }) {
   const c = config();
   if (c.keyEnv && !c.apiKey) throw new LlmError(`The assistant is not configured: set ${c.keyEnv} in backend/.env.`, 503);
@@ -97,7 +104,8 @@ async function chat({ messages, tools, temperature = 0.3, maxTokens = 1500 }) {
     try {
       return await request(c, model, body);
     } catch (error) {
-      if (![429, 404].includes(error.status) || i === models.length - 1) throw error;
+      if (!tryNextModel(error) || i === models.length - 1) throw error;
+      console.warn(`[llm] ${model} failed (HTTP ${error.status}${error.code ? ` ${error.code}` : ''}); trying ${models[i + 1]}.`);
     }
   }
 }
