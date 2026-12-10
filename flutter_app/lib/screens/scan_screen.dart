@@ -75,19 +75,16 @@ class _ScanScreenState extends State<ScanScreen> {
       bottom: false,
       child: RefreshIndicator(
         onRefresh: robot.refresh,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 130), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 32), children: [
           Row(children: [
-            const Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('AI crop doctor', style: AgriText.eyebrow),
-                Text('Leaf scan', style: AgriText.title),
-              ]),
-            ),
+            if (Navigator.of(context).canPop())
+              Padding(padding: const EdgeInsets.only(right: 8), child: RoundButton(icon: Icons.arrow_back, tooltip: 'Back', size: 44, onPressed: () => Navigator.pop(context))),
+            const Expanded(child: Text('Robot scans', style: AgriText.title)),
             StatusPill(pillLabel, tone: pillTone),
           ]),
           const SizedBox(height: 18),
           Container(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(34), boxShadow: kSoftShadow),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(28)),
             clipBehavior: Clip.antiAlias,
             child: AspectRatio(
               aspectRatio: 4 / 3,
@@ -125,7 +122,7 @@ class _ScanScreenState extends State<ScanScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
               child: Text(
-                '${_selected != null ? '${formatDay(scan.createdAt)}, ${formatTime(scan.createdAt)}' : 'Latest scan · ${timeAgo(scan.createdAt)}'}${scan.inferenceMs != null ? ' · ${scan.inferenceMs} ms on the Pi' : ''}',
+                '${_selected != null ? 'Scanned ${formatDay(scan.createdAt)} at ${formatTime(scan.createdAt)}' : 'Latest scan, ${timeAgo(scan.createdAt)}'}${scan.inferenceMs != null ? ', checked in ${scan.inferenceMs} ms on the robot' : ''}.',
                 style: AgriText.small,
               ),
             ),
@@ -205,7 +202,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     child: Container(
                       width: 150,
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: active ? AgriColors.forest : AgriColors.surface, borderRadius: BorderRadius.circular(18), boxShadow: kSoftShadow),
+                      decoration: BoxDecoration(color: active ? AgriColors.forest : AgriColors.surface, borderRadius: BorderRadius.circular(18)),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Container(width: 10, height: 10, decoration: BoxDecoration(color: diseaseColor(item.label), shape: BoxShape.circle)),
                         const SizedBox(height: 6),

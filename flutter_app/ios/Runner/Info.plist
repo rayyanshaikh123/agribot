@@ -37,6 +37,16 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>AgriBot uses Bluetooth to connect to your robot and share a Wi-Fi network with it.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>AgriBot Lens uses the camera to find diseases on tomato leaves.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a leaf photo for AgriBot Lens to scan.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ask AgriBot questions by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>AgriBot turns your spoken questions into text.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>AgriBot uses your location to set your field for the disease forecast.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AgriBot connects to your farm server on the local network.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -36,6 +36,7 @@ __pycache__/
 *.pyo
 *.pt
 *.onnx
+*.tflite
 ai/dataset/
 ai/test_images/
 ai/runs/

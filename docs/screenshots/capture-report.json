@@ -1,0 +1,26 @@
+[
+  {
+    "screen": "dashboard",
+    "file": "01-dashboard.png",
+    "errors": [],
+    "imageryTiles": 0
+  },
+  {
+    "screen": "disease",
+    "file": "02-disease-detection.png",
+    "errors": [],
+    "imageryTiles": 0
+  },
+  {
+    "screen": "assistant",
+    "file": "03-multilingual-assistant.png",
+    "errors": [],
+    "imageryTiles": 0
+  },
+  {
+    "screen": "map",
+    "file": "04-satellite-map.png",
+    "errors": [],
+    "imageryTiles": 40
+  }
+]

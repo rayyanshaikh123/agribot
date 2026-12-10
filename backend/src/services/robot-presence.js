@@ -24,6 +24,13 @@ function status() {
   };
 }
 
+// Where the robot said it was in its latest heartbeat, while it is online.
+function location() {
+  const reported = info?.location;
+  if (!isOnline() || typeof reported?.latitude !== 'number' || typeof reported?.longitude !== 'number') return null;
+  return { latitude: reported.latitude, longitude: reported.longitude, accuracy: null };
+}
+
 function broadcastIfChanged(io) {
   const snapshot = status();
   // Ignore lastSeenAt so we only emit when something meaningful changes.
@@ -68,4 +75,4 @@ function startPresenceMonitor(io) {
   return setInterval(() => broadcastIfChanged(io), 5000).unref();
 }
 
-module.exports = { status, recordHeartbeat, enqueueCommand, startPresenceMonitor };
+module.exports = { status, location, recordHeartbeat, enqueueCommand, startPresenceMonitor };

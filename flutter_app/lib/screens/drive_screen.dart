@@ -558,7 +558,7 @@ class _DriveScreenState extends State<DriveScreen> {
                       color: AgriColors.error,
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 3),
-                      boxShadow: kStrongShadow,
+                      boxShadow: kFloatShadow,
                     ),
                     child: const Text('STOP', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1)),
                   ),
