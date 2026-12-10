@@ -32,6 +32,7 @@ from agribot.drive import Drive, arcade
 from agribot.esp32 import Esp32Error, Esp32Link
 from agribot.network import WifiManager
 from agribot.ph import PhProbe
+from agribot.route import route_position
 from agribot.sensors import SensorHub
 from agribot.state import StateStore
 from agribot.vision import Camera, Detector, decode_image, encode_jpeg, jpeg_data_uri, summarize
@@ -91,6 +92,19 @@ class AgriBot:
         self.state.set("backendUrl", url)
 
     # --- status -------------------------------------------------------------
+    def position(self, now=None):
+        """Where the robot is. It has no GPS module, so this is the configured spot
+        (ROBOT_LATITUDE/LONGITUDE), or a point on the simulated route around it when
+        SIMULATE_ROUTE is on; capabilities()["position"] says which."""
+        if not self.cfg.simulate_route:
+            return {"latitude": self.cfg.latitude, "longitude": self.cfg.longitude}
+        lat, lon, heading = route_position(self.cfg.latitude, self.cfg.longitude, time.time() if now is None else now, **self.cfg.route)
+        return {"latitude": round(lat, 7), "longitude": round(lon, 7), "heading": round(heading) % 360}
+
+    def location(self):
+        """position() without the heading, as the backend stores it with readings and finds."""
+        return {k: v for k, v in self.position().items() if k != "heading"}
+
     def capabilities(self):
         return {
             "camera": self.camera.kind,
@@ -101,6 +115,7 @@ class AgriBot:
             "gamepad": self.drive.gamepad,
             "esp32": self.esp32.connected,
             "arm": self.arm.summary(),
+            "position": "simulated" if self.cfg.simulate_route else "fixed",
         }
 
     def status(self):
@@ -126,6 +141,8 @@ class AgriBot:
             "esp32": {k: v for k, v in self.esp32.state().items() if k not in ("lastMessageAgeSeconds", "stats")},
             "arm": self.arm.state(include_firmware=False),
             "configWarnings": list(CONFIG_WARNINGS),
+            # The app's map shows the robot here; the backend pins finds here when a scan has no position.
+            "location": self.position(),
         }
 
     def ble_status(self):
@@ -153,7 +170,7 @@ class AgriBot:
             "sensors": sensors,
             # The backend stores this string with every reading: demo records stay identifiable.
             "robot": {"status": DEMO_ROBOT_STATUS if demo else "online"},
-            "location": {"latitude": self.cfg.latitude, "longitude": self.cfg.longitude},
+            "location": self.location(),
         }
         try:
             self.backend.request("POST", "/api/robot/data", payload, timeout=30)
@@ -166,6 +183,7 @@ class AgriBot:
     def scan(self, image=None, source="camera", publish=True):
         if image is None:
             image = self.camera.capture()
+        location = self.location()  # where the leaf was, before the model's time passes
         detections, elapsed = self.detector.detect(image)
         annotated = self.detector.annotate(image, detections)
         jpeg = encode_jpeg(annotated)
@@ -181,7 +199,7 @@ class AgriBot:
         self.latest_scan, self.latest_jpeg = result, jpeg
         print(f"[vision] {result['summary']['label']} ({len(detections)} detections, {elapsed} ms)")
         if publish and self.backend.configured:
-            self.backend.request("POST", "/api/robot/detections", {**result, "image": jpeg_data_uri(jpeg)}, timeout=60)
+            self.backend.request("POST", "/api/robot/detections", {**result, "location": location, "image": jpeg_data_uri(jpeg)}, timeout=60)
         return result
 
     def live_frame(self):
@@ -189,7 +207,7 @@ class AgriBot:
         with self._frame_lock:
             at, jpeg = self._frame
             if jpeg is None or time.monotonic() - at > 0.08:
-                jpeg = encode_jpeg(self.camera.capture(), max_side=640, quality=60)
+                jpeg = encode_jpeg(self.camera.capture(advance=False), max_side=640, quality=60)
                 self._frame = (time.monotonic(), jpeg)
             return jpeg
 

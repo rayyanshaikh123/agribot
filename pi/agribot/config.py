@@ -107,6 +107,8 @@ class Config:
     robot_key: str
     latitude: float
     longitude: float
+    simulate_route: bool  # SIMULATE_ROUTE=true: drive a labelled demo route around the spot above
+    route: dict  # rows, row_length, row_gap, speed and bearing of the simulated route
     publish_interval: int
     heartbeat_interval: int
     state_file: Path
@@ -166,7 +168,8 @@ class Config:
     model_path: Path
     confidence: float
     iou: float
-    camera: str  # auto | picamera | usb | none
+    camera: str  # auto | picamera | usb | folder | none
+    camera_folder: Path  # CAMERA=folder: photos used in place of a camera, for demos
     camera_index: int
     camera_width: int
     camera_height: int
@@ -260,6 +263,14 @@ def load_config():
         robot_key=_env("ROBOT_INGEST_KEY"),
         latitude=_float("ROBOT_LATITUDE", 19.047838),
         longitude=_float("ROBOT_LONGITUDE", 72.872712),
+        simulate_route=_flag("SIMULATE_ROUTE", "false"),
+        route={
+            "rows": int(_clamped(_int("ROUTE_ROWS", 6), 1, 50)),
+            "row_length": _clamped(_float("ROUTE_ROW_LENGTH", 48), 2, 1000),
+            "row_gap": _clamped(_float("ROUTE_ROW_GAP", 7), 0.5, 100),
+            "speed": _clamped(_float("ROUTE_SPEED", 0.8), 0.05, 5),
+            "bearing": _float("ROUTE_BEARING", 90) % 360,
+        },
         publish_interval=max(5, _int("PUBLISH_INTERVAL_SECONDS", 30)),
         heartbeat_interval=max(1, _int("HEARTBEAT_SECONDS", 3)),
         state_file=_path("STATE_FILE", "state.json"),
@@ -310,7 +321,8 @@ def load_config():
         model_path=_path("MODEL_PATH", str(REPO_ROOT / "ai" / "models" / "weights" / "best.onnx")),
         confidence=_clamped(_float("CONFIDENCE_THRESHOLD", 0.35), 0.01, 0.99),
         iou=_clamped(_float("IOU_THRESHOLD", 0.45), 0.01, 0.99),
-        camera=_choice("CAMERA", "auto", ("auto", "picamera", "usb", "none")),
+        camera=_choice("CAMERA", "auto", ("auto", "picamera", "usb", "folder", "none")),
+        camera_folder=_path("CAMERA_FOLDER", str(REPO_ROOT / "ai" / "test_images")),
         camera_index=_int("CAMERA_INDEX", 0),
         camera_width=_int("CAMERA_WIDTH", 1280),
         camera_height=_int("CAMERA_HEIGHT", 960),

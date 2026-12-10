@@ -7,6 +7,7 @@ best.onnx to the path in MODEL_PATH.
 
 import ast
 import base64
+import random
 import threading
 import time
 
@@ -213,7 +214,10 @@ class Camera:
 
     The device stays open between captures; a failed capture closes it and the
     next capture reopens it, so unplugging and replugging the camera recovers
-    without restarting the service."""
+    without restarting the service.
+
+    CAMERA=folder instead hands out the photos in CAMERA_FOLDER one scan at a
+    time, for demos without the rover's camera."""
 
     def __init__(self, config):
         self.cfg = config
@@ -222,9 +226,23 @@ class Camera:
         self.failures = 0
         self._picam = None
         self._usb = None
+        self._photos, self._next_photo, self._shown = [], 0, None
         self._lock = threading.Lock()
         if config.camera == "none":
             self.error = "disabled by CAMERA=none"
+            return
+        if config.camera == "folder":
+            folder = config.camera_folder
+            photos = sorted(p for p in folder.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}) if folder.is_dir() else []
+            # Shuffled once with a fixed seed, so the finds vary along the route but repeat between runs.
+            random.Random(7).shuffle(photos)
+            if not photos:
+                self.error = f"no photos in {folder}"
+            elif cv2 is None:
+                self.error = "OpenCV not installed"
+            else:
+                self._photos, self.kind = photos, "folder"
+            print(f"[camera] Using {len(photos)} photos from {folder}" if self.kind else f"[camera] Disabled: {self.error}")
             return
         if config.camera in {"auto", "picamera"}:
             try:
@@ -288,12 +306,25 @@ class Camera:
             self._release_usb()
         raise RuntimeError("USB camera returned no frame.")
 
-    def capture(self):
+    def _capture_folder(self, advance):
+        if advance or self._shown is None:
+            self._shown = self._photos[self._next_photo % len(self._photos)]
+            self._next_photo += 1
+        frame = cv2.imread(str(self._shown))
+        if frame is None:
+            raise RuntimeError(f"could not read {self._shown.name}")
+        return frame
+
+    def capture(self, advance=True):
+        """One frame. With CAMERA=folder each capture is the next photo; advance=False
+        (the live view) shows the current photo again instead."""
         if not self.ready:
             raise RuntimeError(f"No camera available: {self.error}")
         with self._lock:
             try:
-                if self.kind == "picamera":
+                if self.kind == "folder":
+                    frame = self._capture_folder(advance)
+                elif self.kind == "picamera":
                     # Picamera2's "RGB888" buffer is laid out B,G,R - already OpenCV order.
                     frame = self._picam.capture_array()
                 else:
