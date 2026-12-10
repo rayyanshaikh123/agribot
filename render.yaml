@@ -24,7 +24,10 @@ services:
         generateValue: true
       - key: ROBOT_INGEST_KEY
         sync: false
-      # Ask AgriBot (console.groq.com > API Keys). Without it the assistant answers "not configured".
+      # Ask AgriBot: Gemini answers first (aistudio.google.com/apikey), Groq's gpt-oss is the
+      # backup (console.groq.com > API Keys). Set both; with neither the assistant is "not configured".
+      - key: GEMINI_API_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: JWT_EXPIRES_IN

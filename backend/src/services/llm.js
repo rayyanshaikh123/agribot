@@ -1,27 +1,27 @@
-// Provider-agnostic chat client. Groq, Gemini and Ollama all speak the OpenAI
+// Provider-agnostic chat client. Gemini, Groq and Ollama all speak the OpenAI
 // chat-completions protocol, so one client covers every free option.
 const PROVIDERS = {
-  groq: {
-    baseUrl: 'https://api.groq.com/openai/v1',
-    keyEnv: 'GROQ_API_KEY',
-    // Free-tier rate limits are per model, so falling back across models adds headroom.
-    // Qwen follows instructions best but is a preview model; gpt-oss is production.
-    model: 'qwen/qwen3.8-27b',
-    fallbackModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
-  },
-  gemini: {
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    keyEnv: 'GEMINI_API_KEY',
-    model: 'gemini-2.5-flash',
-    fallbackModels: ['gemini-2.5-flash-lite'],
-  },
-  ollama: {
-    baseUrl: 'http://127.0.0.1:11434/v1', // fully local, no key
-    keyEnv: null,
-    model: 'qwen2.5:7b',
-    fallbackModels: [],
-  },
+  gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyEnv: 'GEMINI_API_KEY' },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY' },
+  ollama: { baseUrl: 'http://127.0.0.1:11434/v1', keyEnv: null }, // fully local, no key
 };
+
+// The models to try, in order, as provider:model. Gemini answers first; Groq's gpt-oss models
+// take over when it is rate-limited or failing (free-tier limits are per model, so each one adds
+// headroom). A provider without a key is skipped. Override with LLM_MODELS, e.g.
+// LLM_MODELS=groq:openai/gpt-oss-120b or LLM_MODELS=ollama:qwen2.5:7b.
+// gemini-3.5-flash: in December 2026 the Gemini free tier allows 5 requests a minute, and the
+// newer 3.8 Flash answered "high demand" (503) far more often; 2.5 Flash is closed to new keys.
+const DEFAULT_MODELS = 'gemini:gemini-3.5-flash,groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b';
+// How long to skip a model after it fails: a per-minute rate limit clears within a minute; an
+// overloaded or stuck model ("high demand", 5xx, timeouts) usually stays that way for a while.
+const PAUSE_AFTER_RATE_LIMIT_MS = 60 * 1000;
+const PAUSE_AFTER_OVERLOAD_MS = 5 * 60 * 1000;
+const timeouts = {
+  next: 8 * 1000, // per try while another model can take over (healthy answers take 1-3 s)
+  last: 45 * 1000, // for the last model left
+};
+const pausedUntil = new Map();
 
 class LlmError extends Error {
   constructor(message, status, code = null) {
@@ -32,52 +32,84 @@ class LlmError extends Error {
 }
 
 // Worth trying the next model: rate-limited (429), withdrawn (404), the provider's side failed
-// (5xx, timeouts), or the model wrote a tool call the provider could not parse (Groq answers
-// 400 tool_use_failed; another model usually gets it right). A bad key or request is not retried.
+// (5xx, timeouts, an empty answer), or the model wrote a tool call the provider could not parse
+// (Groq answers 400 tool_use_failed; another model usually gets it right). A bad key or request
+// is not retried.
 function tryNextModel(error) {
   return [429, 404].includes(error.status) || error.status >= 500 || (error.status === 400 && error.code === 'tool_use_failed');
 }
 
 function config() {
-  const name = (process.env.LLM_PROVIDER || 'groq').toLowerCase();
-  const preset = PROVIDERS[name];
-  if (!preset) throw new LlmError(`Unknown LLM_PROVIDER "${name}". Use one of: ${Object.keys(PROVIDERS).join(', ')}.`);
-  return {
-    provider: name,
-    baseUrl: (process.env.LLM_BASE_URL || preset.baseUrl).replace(/\/$/, ''),
-    apiKey: process.env.LLM_API_KEY || (preset.keyEnv ? process.env[preset.keyEnv] : '') || '',
-    keyEnv: preset.keyEnv,
-    model: process.env.LLM_MODEL || preset.model,
-    fallbackModels: process.env.LLM_FALLBACK_MODELS != null
-      ? process.env.LLM_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)
-      : preset.fallbackModels,
-  };
+  const entries = (process.env.LLM_MODELS || DEFAULT_MODELS).split(',').map((s) => s.trim()).filter(Boolean);
+  return entries.map((entry) => {
+    const at = entry.indexOf(':');
+    const provider = entry.slice(0, Math.max(at, 0)).toLowerCase();
+    const model = entry.slice(at + 1);
+    const preset = PROVIDERS[provider];
+    if (!preset || !model) {
+      throw new LlmError(`LLM_MODELS entry "${entry}" must be provider:model, with provider ${Object.keys(PROVIDERS).join(', ')}.`, 500);
+    }
+    return {
+      provider,
+      model,
+      baseUrl: (process.env[`${provider.toUpperCase()}_BASE_URL`] || preset.baseUrl).replace(/\/$/, ''),
+      apiKey: preset.keyEnv ? process.env[preset.keyEnv] || '' : '',
+      keyEnv: preset.keyEnv,
+    };
+  });
+}
+
+const usable = (c) => !c.keyEnv || Boolean(c.apiKey);
+const label = (c) => `${c.provider}:${c.model}`;
+
+function notConfigured(entries) {
+  const keys = [...new Set(entries.map((c) => c.keyEnv).filter(Boolean))];
+  return `The assistant is not configured: set ${keys.join(' or ')} in backend/.env.`;
 }
 
 function status() {
   try {
-    const c = config();
-    const ready = !c.keyEnv || Boolean(c.apiKey);
-    return { provider: c.provider, model: c.model, ready, ...(ready ? {} : { reason: `Set ${c.keyEnv} in backend/.env.` }) };
+    const entries = config();
+    const ready = entries.filter(usable);
+    if (!ready.length) return { ready: false, models: [], reason: notConfigured(entries) };
+    return { ready: true, provider: ready[0].provider, model: ready[0].model, models: ready.map(label) };
   } catch (error) {
-    return { provider: process.env.LLM_PROVIDER, ready: false, reason: error.message };
+    return { ready: false, models: [], reason: error.message };
   }
 }
 
-async function request(c, model, body) {
+// The conversation as one provider should see it. Gemini 3 tags its tool calls with a thought
+// signature (extra_content) that must come back unchanged; other providers reject the field.
+// `via` is our own note of which provider wrote a tool call and is never sent.
+function messagesFor(provider, messages) {
+  return messages.map((m) => {
+    if (!m.tool_calls) return m;
+    const toolCalls = m.tool_calls.map(({ via, extra_content: extra, ...call }) => (provider === 'gemini' && extra ? { ...call, extra_content: extra } : call));
+    return { ...m, tool_calls: toolCalls };
+  });
+}
+
+// Gemini can only check thought signatures on tool calls it wrote itself, so an answer that
+// moved to another provider part-way through stays there.
+function wroteToolCallsElsewhere(messages) {
+  return messages.some((m) => m.tool_calls?.some((call) => call.via && call.via !== 'gemini'));
+}
+
+async function request(c, body, timeoutMs) {
   const headers = { 'Content-Type': 'application/json' };
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
   // Reasoning models think before answering; keep it brief to save time and free-tier tokens.
-  const extra = model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
+  const extra = c.provider === 'gemini' || c.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
   let response;
   try {
     response = await fetch(`${c.baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ ...body, ...extra, model }),
-      signal: AbortSignal.timeout(45000),
+      body: JSON.stringify({ ...body, ...extra, messages: messagesFor(c.provider, body.messages), model: c.model }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
+    if (error.name === 'TimeoutError') throw new LlmError(`AI service timed out after ${timeoutMs / 1000} s.`, 504, 'timeout');
     throw new LlmError(`AI service unreachable: ${error.cause?.code || error.message}`, 503);
   }
   const text = await response.text();
@@ -86,28 +118,39 @@ async function request(c, model, body) {
     json = JSON.parse(text);
   } catch {}
   if (!response.ok) {
-    const detail = json?.error?.message || text.slice(0, 200);
-    throw new LlmError(`AI service error (HTTP ${response.status}): ${detail}`, response.status, json?.error?.code ?? null);
+    const error = (Array.isArray(json) ? json[0] : json)?.error; // Gemini sometimes wraps errors in a list
+    const detail = error?.message || text.slice(0, 200);
+    throw new LlmError(`AI service error (HTTP ${response.status}): ${detail}`, response.status, typeof error?.code === 'string' ? error.code : null);
   }
   const message = json?.choices?.[0]?.message;
-  if (!message) throw new LlmError('AI service returned no message.', 502);
-  return { message, usage: json.usage ?? null, model };
+  // An empty answer (Gemini's MALFORMED_FUNCTION_CALL, for one) is the model failing, not the farmer.
+  if (!message || (!message.content?.trim() && !message.tool_calls?.length)) {
+    throw new LlmError(`AI service returned no answer (${json?.choices?.[0]?.finish_reason ?? 'no message'}).`, 502);
+  }
+  if (message.tool_calls) message.tool_calls = message.tool_calls.map((call) => ({ ...call, via: c.provider }));
+  return { message, usage: json.usage ?? null, model: c.model, provider: c.provider };
 }
 
-// One chat-completions call. Moves down the fallback models while tryNextModel() says so.
+// One chat-completions call. Moves down the model list while tryNextModel() says so.
 async function chat({ messages, tools, temperature = 0.3, maxTokens = 1500 }) {
-  const c = config();
-  if (c.keyEnv && !c.apiKey) throw new LlmError(`The assistant is not configured: set ${c.keyEnv} in backend/.env.`, 503);
+  const entries = config();
+  let models = entries.filter(usable);
+  if (!models.length) throw new LlmError(notConfigured(entries), 503);
+  if (wroteToolCallsElsewhere(messages)) models = models.filter((c) => c.provider !== 'gemini');
+  const now = Date.now();
+  const awake = models.filter((c) => !(pausedUntil.get(label(c)) > now));
+  if (awake.length) models = awake; // all paused: try them anyway rather than give up
   const body = { messages, temperature, max_tokens: maxTokens, ...(tools?.length ? { tools, tool_choice: 'auto' } : {}) };
-  const models = [c.model, ...c.fallbackModels.filter((m) => m !== c.model)];
-  for (const [i, model] of models.entries()) {
+  for (const [i, c] of models.entries()) {
     try {
-      return await request(c, model, body);
+      return await request(c, body, i === models.length - 1 ? timeouts.last : timeouts.next);
     } catch (error) {
+      if (error.status === 429) pausedUntil.set(label(c), Date.now() + PAUSE_AFTER_RATE_LIMIT_MS);
+      else if (error.status >= 500) pausedUntil.set(label(c), Date.now() + PAUSE_AFTER_OVERLOAD_MS);
       if (!tryNextModel(error) || i === models.length - 1) throw error;
-      console.warn(`[llm] ${model} failed (HTTP ${error.status}${error.code ? ` ${error.code}` : ''}); trying ${models[i + 1]}.`);
+      console.warn(`[llm] ${label(c)} failed (HTTP ${error.status}${error.code ? ` ${error.code}` : ''}); trying ${label(models[i + 1])}.`);
     }
   }
 }
 
-module.exports = { chat, status, config, LlmError, PROVIDERS };
+module.exports = { chat, status, config, LlmError, PROVIDERS, messagesFor, _pausedUntil: pausedUntil, _timeouts: timeouts };
