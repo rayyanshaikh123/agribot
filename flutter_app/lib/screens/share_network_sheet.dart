@@ -102,7 +102,7 @@ class _ShareNetworkSheetState extends State<_ShareNetworkSheet> {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Share network', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                Text('Share network', style: AgriText.title),
                 SizedBox(height: 4),
                 Text("Send Wi-Fi details to AgriBot over Bluetooth. Use your phone's hotspot in the field.", style: AgriText.body),
               ]),

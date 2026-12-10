@@ -4,10 +4,23 @@ const authenticateToken = require('../middleware/auth.middleware');
 const authenticateRobot = require('../middleware/robot-auth.middleware');
 const Detection = require('../models/Detection');
 const RobotData = require('../models/RobotData');
+const { detectionData, locationData, validateDetection, visibleTo } = require('../services/detections');
 const presence = require('../services/robot-presence');
+const { metresBetween, simplifyTrack } = require('../services/track');
 
 const HISTORY_RANGES = { hour: 3600e3, day: 86400e3, week: 7 * 86400e3 };
-const MAX_IMAGE_LENGTH = 1.5 * 1024 * 1024;
+const ROBOT_FIX_MAX_AGE_MS = 10 * 60e3;
+
+// Where the robot is now: its heartbeat position, else its latest reading if recent.
+async function robotLocation() {
+  const live = presence.location();
+  if (live) return live;
+  const latest = await RobotData.findOne({ createdAt: { $gte: new Date(Date.now() - ROBOT_FIX_MAX_AGE_MS) } })
+    .sort({ createdAt: -1 })
+    .select('location')
+    .lean();
+  return latest ? locationData(latest.location) : null;
+}
 
 function isNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -27,23 +40,6 @@ function validateRobotData(body) {
   if (!isNumber(location?.latitude)) return 'location.latitude must be a number.';
   if (!isNumber(location?.longitude)) return 'location.longitude must be a number.';
 
-  return null;
-}
-
-function validateDetection(body) {
-  const summary = body?.summary;
-  if (!['healthy', 'disease', 'none'].includes(summary?.status)) return 'summary.status must be healthy, disease or none.';
-  if (typeof summary?.label !== 'string') return 'summary.label is required.';
-  if (!isNumber(summary?.confidence)) return 'summary.confidence must be a number.';
-  if (!Array.isArray(body.detections)) return 'detections must be an array.';
-  for (const item of body.detections) {
-    if (typeof item?.label !== 'string' || !isNumber(item?.confidence)) return 'Each detection needs a label and confidence.';
-    if (!Array.isArray(item.box) || item.box.length !== 4 || !item.box.every(isNumber)) return 'Each detection box must be [x1, y1, x2, y2].';
-  }
-  if (body.image != null) {
-    if (typeof body.image !== 'string' || !body.image.startsWith('data:image/jpeg;base64,')) return 'image must be a JPEG data URI.';
-    if (body.image.length > MAX_IMAGE_LENGTH) return 'image is too large.';
-  }
   return null;
 }
 
@@ -95,20 +91,6 @@ function dashboardData(robotData) {
       latitude: robotData.location.latitude,
       longitude: robotData.location.longitude,
     },
-  };
-}
-
-function detectionData(detection, includeImage = true) {
-  return {
-    id: detection._id.toString(),
-    summary: detection.summary,
-    detections: detection.detections,
-    width: detection.width,
-    height: detection.height,
-    inferenceMs: detection.inferenceMs,
-    source: detection.source,
-    createdAt: detection.createdAt,
-    ...(includeImage ? { image: detection.image } : {}),
   };
 }
 
@@ -166,6 +148,8 @@ module.exports = function createRobotRoutes(io) {
         height: req.body.height,
         inferenceMs: req.body.inferenceMs,
         source: req.body.source,
+        // The robot pins its finds where it stands when it does not send a position itself.
+        location: locationData(req.body.location) ?? (await robotLocation()),
         image: req.body.image ?? null,
       });
       const data = detectionData(detection);
@@ -215,6 +199,27 @@ module.exports = function createRobotRoutes(io) {
 
   router.get('/status', authenticateToken, (req, res) => res.json({ success: true, data: presence.status() }));
 
+  // The robot's route over the last `hours` (default 6, at most 48), oldest first.
+  // `near=lat,lon` keeps only positions within 1.5 km of the farm.
+  router.get('/track', authenticateToken, async (req, res) => {
+    const hours = Math.min(Math.max(Number.parseFloat(req.query.hours) || 6, 0.1), 48);
+    const [nearLat, nearLon] = String(req.query.near ?? '').split(',').map(Number.parseFloat);
+    const near = Number.isFinite(nearLat) && Number.isFinite(nearLon) ? { latitude: nearLat, longitude: nearLon } : null;
+    try {
+      const readings = await RobotData.find({ createdAt: { $gte: new Date(Date.now() - hours * 3600e3) } })
+        .sort({ createdAt: 1 })
+        .select('location createdAt')
+        .lean();
+      const points = readings
+        .map((r) => ({ latitude: r.location.latitude, longitude: r.location.longitude, at: r.createdAt }))
+        .filter((p) => !near || metresBetween(near, p) <= 1500);
+      return res.json({ success: true, data: simplifyTrack(points) });
+    } catch (error) {
+      console.error('Robot track query error:', error.message);
+      return sendError(res, 500, 'Could not retrieve the robot route.');
+    }
+  });
+
   router.post('/commands', authenticateToken, (req, res) => {
     try {
       const command = presence.enqueueCommand(io, req.body?.type);
@@ -224,10 +229,18 @@ module.exports = function createRobotRoutes(io) {
     }
   });
 
+  // `located=1` keeps only scans with a position (for the field map), `days` limits how far back.
   router.get('/detections', authenticateToken, async (req, res) => {
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 12, 1), 50);
+    const located = req.query.located === '1' || req.query.located === 'true';
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 12, 1), located ? 300 : 50);
+    const days = Number.parseInt(req.query.days, 10);
+    const filter = {
+      ...visibleTo(req.user._id),
+      ...(located ? { 'location.latitude': { $type: 'number' } } : {}),
+      ...(days > 0 ? { createdAt: { $gte: new Date(Date.now() - days * 86400e3) } } : {}),
+    };
     try {
-      const detections = await Detection.find().sort({ createdAt: -1 }).limit(limit).select('-image');
+      const detections = await Detection.find(filter).sort({ createdAt: -1 }).limit(limit).select('-image');
       return res.json({ success: true, data: detections.map((item) => detectionData(item, false)) });
     } catch (error) {
       console.error('Detection list error:', error.message);
@@ -237,7 +250,7 @@ module.exports = function createRobotRoutes(io) {
 
   router.get('/detections/latest', authenticateToken, async (req, res) => {
     try {
-      const detection = await Detection.findOne().sort({ createdAt: -1 });
+      const detection = await Detection.findOne(visibleTo(req.user._id)).sort({ createdAt: -1 });
       return res.json({ success: true, data: detection ? detectionData(detection) : null });
     } catch (error) {
       console.error('Latest detection error:', error.message);
@@ -247,7 +260,7 @@ module.exports = function createRobotRoutes(io) {
 
   router.get('/detections/:id', authenticateToken, async (req, res) => {
     try {
-      const detection = await Detection.findById(req.params.id);
+      const detection = await Detection.findOne({ _id: req.params.id, ...visibleTo(req.user._id) });
       if (!detection) return sendError(res, 404, 'Scan not found.');
       return res.json({ success: true, data: detectionData(detection) });
     } catch (error) {

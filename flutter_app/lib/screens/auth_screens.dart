@@ -71,34 +71,25 @@ class _AuthFlowState extends State<AuthFlow> {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       backgroundColor: AgriColors.forest,
-      // Forest behind the hero, white behind the form, so tall screens never show a gap under the sheet.
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0.5, 0.5],
-            colors: [AgriColors.forest, AgriColors.surface],
+      // The form fills whatever height is left, so no forest band shows under it on tall screens.
+      body: CustomScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverToBoxAdapter(
+            child: _AuthHero(
+              title: _signup ? 'Create your account' : 'Welcome back',
+              subtitle: _signup
+                  ? 'Set up your farmer profile to get your field’s disease forecast.'
+                  : 'Check your tomato field, scan leaves for disease and ask what to do.',
+            ),
           ),
-        ),
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Column(
-            children: [
-              _AuthHero(
-                title: _signup ? 'Create account' : 'Welcome back',
-                subtitle: _signup
-                    ? 'Set up your farmer profile to start monitoring your AgriBot.'
-                    : 'Monitor your field, scan crops for disease and manage your AgriBot.',
-              ),
-              Container(
-                constraints: BoxConstraints(
-                  minHeight: MediaQuery.sizeOf(context).height * 0.55,
-                ),
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Container(
                 padding: EdgeInsets.fromLTRB(22, 12, 22, bottom + 24),
                 decoration: const BoxDecoration(
                   color: AgriColors.surface,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
                 ),
                 child: AutofillGroup(
                   child: Column(
@@ -196,17 +187,16 @@ class _AuthFlowState extends State<AuthFlow> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: AgriColors.textFaint,
-                            fontSize: 12,
+                            fontSize: 13,
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -218,114 +208,23 @@ class _AuthHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return Hatch(
-      color: const Color(0x22FFFFFF),
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.fromLTRB(24, top + 24, 24, 56),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const IconCircle(
-                  Icons.eco,
-                  size: 48,
-                  background: AgriColors.mint,
-                  color: AgriColors.forest,
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text(
-                      'AgriBot',
-                      style: TextStyle(
-                        color: AgriColors.textOnDark,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      'Smart farming assistant',
-                      style: TextStyle(
-                        color: AgriColors.textOnDarkMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            SizedBox(
-              height: 110,
-              child: Stack(
-                children: [
-                  Positioned(
-                    left: 0,
-                    top: 30,
-                    child: _Blob(width: 100, height: 56, filled: false),
-                  ),
-                  Positioned(
-                    right: 20,
-                    top: 14,
-                    child: _Blob(width: 160, height: 84, filled: true),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              title,
-              style: const TextStyle(
-                color: AgriColors.textOnDark,
-                fontSize: 34,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                color: AgriColors.textOnDarkMuted,
-                fontSize: 15,
-                height: 1.45,
-              ),
-            ),
-          ],
-        ),
-      ),
+    // The hero takes about two fifths of the screen so the form below never floats in empty space.
+    final room = (MediaQuery.sizeOf(context).height * 0.4 - top - 260).clamp(32.0, 140.0);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24, top + 28, 24, 44),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.eco, color: AgriColors.mintStrong, size: 30),
+          const SizedBox(width: 8),
+          Text('AgriBot', style: AgriText.display.copyWith(color: AgriColors.textOnDark, fontSize: 30)),
+        ]),
+        SizedBox(height: 56 + room),
+        Text(title, style: AgriText.display.copyWith(color: AgriColors.textOnDark, fontSize: 46)),
+        const SizedBox(height: 10),
+        Text(subtitle, style: AgriText.text.copyWith(color: AgriColors.textOnDarkMuted, fontSize: 17)),
+      ]),
     );
   }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({
-    required this.width,
-    required this.height,
-    required this.filled,
-  });
-  final double width, height;
-  final bool filled;
-  @override
-  Widget build(BuildContext context) => Transform.rotate(
-    angle: -0.3,
-    child: Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: filled
-            ? AgriColors.mintStrong.withValues(alpha: 0.9)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(60),
-        border: Border.all(
-          color: AgriColors.mint.withValues(alpha: filled ? 0.9 : 0.6),
-          width: 2,
-        ),
-      ),
-    ),
-  );
 }
 
 /// Lets the farmer point the app at a different backend without rebuilding.

@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "simulate": "node src/tools/robot-simulator.js"
+    "simulate": "node src/tools/robot-simulator.js",
+    "seed:demo": "node src/tools/seed-demo-farm.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",
@@ -26,5 +28,9 @@
   },
   "engines": {
     "node": ">=20.19.0"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.30.0",
+    "sharp": "^0.35.5"
   }
 }

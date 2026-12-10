@@ -7,7 +7,9 @@ services:
     rootDir: backend
     plan: free
     region: singapore
-    buildCommand: npm ci --omit=dev
+    # Optional deps (onnxruntime-node, sharp) power server-side photo scans, which need the
+    # git-ignored model file; skip them in the cloud. The phone app scans on-device.
+    buildCommand: npm ci --omit=dev --omit=optional
     startCommand: npm start
     healthCheckPath: /api/health
     # Keep a single instance: robot presence and the command queue are in memory.

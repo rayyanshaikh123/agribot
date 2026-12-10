@@ -8,16 +8,18 @@ class DiseaseInfo {
   final List<String> actions;
 }
 
+// Field steps follow the TNAU Agritech Portal; spray products and doses come from
+// Ask AgriBot, which quotes TNAU's table scaled to the farm (backend/src/data/treatments.js).
 const Map<String, DiseaseInfo> kDiseaseInfo = {
-  'Healthy': DiseaseInfo('Leaves look healthy. Keep the current watering and inspection routine.', ['Scan again in a few days', 'Keep foliage dry when irrigating']),
-  'Bacterial Spot': DiseaseInfo('Small dark, water-soaked spots caused by Xanthomonas bacteria. Spreads by splashing water.',
-      ['Remove and destroy spotted leaves', 'Switch to drip irrigation', 'Apply a copper-based bactericide']),
-  'Early Blight': DiseaseInfo('Brown lesions with target-like rings, usually on older lower leaves (Alternaria fungus).',
-      ['Prune infected lower leaves', 'Mulch to stop soil splash', 'Use chlorothalonil or a copper fungicide']),
-  'Late Blight': DiseaseInfo('Fast-spreading grey-green lesions with white mould underneath (Phytophthora). Act quickly.',
-      ['Remove infected plants immediately', 'Avoid overhead watering', 'Apply a protective fungicide to nearby plants']),
-  'Yellow Leaf Curl Virus': DiseaseInfo('Upward-curling, yellowing leaves spread by whiteflies. Infected plants cannot be cured.',
-      ['Uproot infected plants', 'Control whiteflies with sticky traps or neem', 'Use resistant varieties next season']),
+  'Healthy': DiseaseInfo('Leaves look healthy. Keep the current watering and inspection routine.', ['Scan again in a few days', 'Water at the base and keep leaves dry']),
+  'Bacterial Spot': DiseaseInfo('Small dark, water-soaked spots with a yellow halo, caused by Xanthomonas bacteria. Spreads by splashing water.',
+      ['Remove and destroy spotted leaves', 'Water at the base, not over the leaves', 'Use disease-free seed next season']),
+  'Early Blight': DiseaseInfo('Brown spots with target-like rings, usually on older lower leaves (Alternaria fungus).',
+      ['Remove and destroy infected leaves and crop debris', 'Rotate with a non-tomato crop next season', 'Ask AgriBot for the TNAU spray dose for your field']),
+  'Late Blight': DiseaseInfo('Fast-spreading, water-soaked patches with white mould underneath (Phytophthora). Act quickly.',
+      ['Remove and destroy infected plants immediately', 'Keep the field well drained', 'Ask AgriBot for a TNAU protective spray']),
+  'Yellow Leaf Curl Virus': DiseaseInfo('Upward-curling, yellowing leaves, spread by whiteflies. Infected plants cannot be cured.',
+      ['Uproot and destroy infected plants', 'Put up yellow sticky traps (5 per acre)', 'Grow maize, sorghum or bajra as a barrier crop']),
 };
 
 enum InsightTone { good, watch, alert }

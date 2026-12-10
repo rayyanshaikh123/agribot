@@ -35,6 +35,11 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // R8 stripped classes that plugins create by reflection (WorkManager's Room database
+            // crashed the app at launch), so release builds skip Java/Kotlin shrinking. Dart code
+            // is compiled ahead of time either way; the APK is just a little larger.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
