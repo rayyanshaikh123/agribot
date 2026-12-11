@@ -208,6 +208,17 @@ JWT_SECRET=<private farmer JWT signing secret>
 ROBOT_INGEST_KEY=<private robot ingestion key>
 ```
 
+Ask AgriBot (the assistant) needs at least one AI key. Gemini answers first; Groq's `gpt-oss-120b` and `gpt-oss-20b` take over when Gemini is rate-limited, overloaded or slow (a failing model is skipped for 1 minute after a rate limit, 5 minutes after an overload or an 8 s timeout). A provider without a key is skipped.
+
+```text
+GEMINI_API_KEY=<from aistudio.google.com/apikey>
+GROQ_API_KEY=<from console.groq.com/keys>
+# Optional order, as provider:model:
+# LLM_MODELS=gemini:gemini-3.5-flash,groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b
+```
+
+Measured in December 2026 on free keys: Gemini allows 5 requests a minute and was often overloaded ("high demand"); Groq allows 8,000 tokens a minute per model, about two questions a minute each. One question takes 2–4 requests.
+
 Optional simulator variable:
 
 ```text
@@ -812,7 +823,7 @@ Run **one instance only**. Robot online status and the app's command queue are k
 
 1. Push this repository to GitHub.
 2. In Render, choose **New > Blueprint** and select the repository. [render.yaml](render.yaml) creates the `agribot-backend` service with a generated `JWT_SECRET`.
-3. Enter `MONGODB_URI` and `ROBOT_INGEST_KEY` when asked.
+3. Enter `MONGODB_URI`, `ROBOT_INGEST_KEY`, `GEMINI_API_KEY` and `GROQ_API_KEY` when asked.
 4. After deploy, open `https://<your-service>.onrender.com/api/health`.
 
 Free services sleep after 15 minutes without traffic. The Pi's heartbeat, every 3 seconds, keeps the service awake while the robot is on.
