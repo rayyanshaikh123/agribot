@@ -111,6 +111,8 @@ class Config:
     simulate_route: bool  # SIMULATE_ROUTE=true: drive a labelled demo route around the spot above
     route: dict  # rows, row_length, row_gap, speed and bearing of the simulated route
     publish_interval: int
+    ph_live_interval: float  # seconds between live pH probe reads
+    weather_fallback: bool  # local weather for temperature/humidity while the DHT22 gives nothing
     heartbeat_interval: int
     state_file: Path
     # Pi sensors.
@@ -271,6 +273,8 @@ def load_config():
             "bearing": _float("ROUTE_BEARING", 90) % 360,
         },
         publish_interval=max(5, _int("PUBLISH_INTERVAL_SECONDS", 30)),
+        ph_live_interval=_clamped(_float("PH_LIVE_SECONDS", 2), 1, 60),
+        weather_fallback=_flag("WEATHER_FALLBACK", "true"),
         heartbeat_interval=max(1, _int("HEARTBEAT_SECONDS", 3)),
         state_file=_path("STATE_FILE", "state.json"),
         simulate_sensors=_env("SIMULATE_SENSORS", "auto").lower() in {"1", "true", "yes", "on"},

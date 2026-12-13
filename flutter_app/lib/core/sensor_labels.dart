@@ -13,6 +13,7 @@ String? readingBadge(String? status) => switch (status) {
       'simulated' => 'Simulated',
       'placeholder' => 'Placeholder',
       'uncalibrated' => 'Uncalibrated',
+      'weather' => 'Weather',
       _ => null,
     };
 
@@ -29,6 +30,7 @@ String? sensorNotice(Map<String, String> status) {
   final parts = <String>[];
   if (status['dht22'] == 'simulated') parts.add('Temperature and humidity are simulated (demo mode), not measured.');
   if (status['rainfall'] == 'simulated') parts.add('Rain is simulated.');
+  if (status['dht22'] == 'weather') parts.add('Temperature and humidity are the local weather: the DHT22 sensor is not responding.');
   if (status['ph'] == 'uncalibrated') parts.add('Soil pH is an uncalibrated estimate.');
   return parts.isEmpty ? null : parts.join(' ');
 }

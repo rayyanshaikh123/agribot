@@ -19,10 +19,10 @@ def make_config(env=None, **overrides):
     saved = dict(os.environ)
     try:
         for key in list(os.environ):
-            if key.startswith(("AGRIBOT", "ROBOT_", "ESP32", "ARM_", "PH_", "SOIL", "DHT", "RAIN", "USE_FAKE", "FAKE_", "SIMULATE", "DRIVE", "MOTOR", "CAMERA", "GAMEPAD", "BLE", "SENSOR")):
+            if key.startswith(("AGRIBOT", "ROBOT_", "ESP32", "ARM_", "PH_", "SOIL", "DHT", "RAIN", "USE_FAKE", "FAKE_", "SIMULATE", "DRIVE", "MOTOR", "CAMERA", "GAMEPAD", "BLE", "SENSOR", "WEATHER", "PUBLISH")):
                 del os.environ[key]
         os.environ["AGRIBOT_ENV_FILE"] = "/nonexistent/agribot.env"
-        os.environ.update({"CAMERA": "none", "DRIVE_ENABLED": "false", "BLE_ENABLED": "false", "DHT_BACKEND": "none", "RAIN_ENABLED": "false"})
+        os.environ.update({"CAMERA": "none", "DRIVE_ENABLED": "false", "BLE_ENABLED": "false", "DHT_BACKEND": "none", "RAIN_ENABLED": "false", "WEATHER_FALLBACK": "false"})
         os.environ.update(env or {})
         cfg = config_module.load_config()
     finally:

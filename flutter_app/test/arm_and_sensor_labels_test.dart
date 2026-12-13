@@ -124,6 +124,13 @@ void main() {
       expect(readingsAreSample('online (demo: simulated temperature/humidity)', const {}), isTrue);
     });
 
+    test('weather stand-in for the DHT22 is labelled', () {
+      const weather = {'dht22': 'weather', 'rainfall': 'ok', 'ph': 'ok'};
+      expect(metricBadges(weather)['temperature'], 'Weather');
+      expect(metricBadges(weather)['humidity'], 'Weather');
+      expect(sensorNotice(weather), contains('local weather'));
+    });
+
     test('malformed status is ignored', () {
       expect(parseSensorStatus(null), isEmpty);
       expect(parseSensorStatus('x'), isEmpty);

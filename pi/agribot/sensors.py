@@ -40,12 +40,16 @@ OWN_GPIO_CONSUMERS = {"lg", "lgpio", "gpiozero", "agribot", "dht11"}
 
 
 def _ph_value(reading):
-    """Calibrated pH, else the provisional estimate (labelled "uncalibrated" by its status), else None."""
+    """pH to show and publish; never empty once the probe has been read.
+
+    Calibrated value when fresh ("ok"); otherwise the last calibrated pH or the
+    provisional estimate. The reading's status (uncalibrated / stale / rejected)
+    says which, so the label always travels with the number."""
     if reading.get("status") == "ok":
         return reading.get("value")
-    if reading.get("status") == "uncalibrated":
-        return reading.get("estimate")
-    return None
+    if reading.get("lastPh") is not None:
+        return reading["lastPh"]
+    return reading.get("estimate")
 
 
 def now_iso():
@@ -172,8 +176,9 @@ class SensorHub:
         """False with SOIL_SENSOR=none: soil moisture is left out of readings entirely."""
         return self.cfg.soil_sensor != "none"
 
-    def __init__(self, config, ph=None, link=None):
+    def __init__(self, config, ph=None, link=None, weather=None):
         self.cfg = config
+        self.weather = weather  # agribot.weather.Weather (optional): fills temperature/humidity while the DHT22 gives nothing
         self.ph = ph  # agribot.ph.PhProbe (optional)
         self.link = link  # agribot.esp32.Esp32Link (optional, for SOIL_SENSOR=esp32)
         self.simulated = config.simulate_sensors
@@ -279,8 +284,8 @@ class SensorHub:
                     "source": DEMO_SOURCE, "at": at, "error": None}
         if self._dht is None:
             error = self._init_errors.get("dht22", "disabled by DHT_BACKEND=none")
-            return {"temperatureC": None, "humidity": None, "status": "unavailable" if self.cfg.dht_backend != "none" else "disabled",
-                    "source": f"unavailable: {error}", "at": at, "error": error}
+            return self._climate_fallback({"temperatureC": None, "humidity": None, "status": "unavailable" if self.cfg.dht_backend != "none" else "disabled",
+                                           "source": f"unavailable: {error}", "at": at, "error": error})
         try:
             temperature, humidity = _validate_dht(*self._dht.read())
         except Exception as error:  # timeouts, checksum errors, "GPIO busy", out-of-range values
@@ -293,12 +298,21 @@ class SensorHub:
                 return {"temperatureC": last[0], "humidity": last[1], "status": "stale", "at": last[2], "error": message,
                         "source": f"stale ({age} s old; DHT22 error: {message})"}
             self._log("dht22", f"DHT22 read failed: {message}")
-            return {"temperatureC": None, "humidity": None, "status": "unavailable", "at": at, "error": message,
-                    "source": f"unavailable: {message}"}
+            return self._climate_fallback({"temperatureC": None, "humidity": None, "status": "unavailable", "at": at, "error": message,
+                                           "source": f"unavailable: {message}"})
         self._last_good_dht = (temperature, humidity, at, time.monotonic())
         if self._logged.get("dht22"):
             self._log("dht22", "DHT22 reading again")
         return {"temperatureC": temperature, "humidity": humidity, "status": "ok", "source": "hardware", "at": at, "error": None}
+
+    def _climate_fallback(self, reading):
+        """No DHT22 value: the local weather instead (status "weather"), so the fields are not empty."""
+        current = self.weather.current() if self.weather else None
+        if current is None:
+            return reading
+        temperature, humidity, at, age = current
+        return {"temperatureC": temperature, "humidity": humidity, "status": "weather", "at": at, "error": reading.get("error"),
+                "source": f"local weather (Open-Meteo, {age} s old); DHT22: {reading.get('error') or 'no reading'}"}
 
     def _read_rain(self):
         at = now_iso()
@@ -452,7 +466,7 @@ class SensorHub:
         reading (ok/stale), an explicit SIMULATE_SENSORS=true run, or the
         configured soil placeholder; otherwise the publish is blocked. pH is the
         calibrated value, or the provisional estimate labelled "uncalibrated"."""
-        allowed = {"ok", "stale", "simulated"}
+        allowed = {"ok", "stale", "simulated", "weather"}
         snap = self.snapshot()
         climate, rain, soil, ph = snap["dht22"], snap["rainfall"], snap["soil"], snap["ph"]
         blockers = []

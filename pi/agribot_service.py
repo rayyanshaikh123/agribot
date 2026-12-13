@@ -32,6 +32,7 @@ from agribot.esp32 import Esp32Error, Esp32Link
 from agribot.network import WifiManager
 from agribot.ph import PhProbe
 from agribot.route import route_position
+from agribot.weather import Weather
 from agribot.sensors import SensorHub
 from agribot.state import StateStore
 from agribot.vision import Camera, Detector, decode_image, encode_jpeg, jpeg_data_uri, summarize
@@ -56,7 +57,8 @@ class AgriBot:
         self.ph = PhProbe(config, self.esp32)
         self.drive = Drive(config)
         self.arm = Arm(config, self.esp32, self.ph)  # independent of the wheels
-        self.sensors = SensorHub(config, ph=self.ph, link=self.esp32)
+        weather = Weather(config.latitude, config.longitude) if config.weather_fallback else None
+        self.sensors = SensorHub(config, ph=self.ph, link=self.esp32, weather=weather)
         self.detector = Detector(config)
         self.camera = Camera(config)
         self.wifi = WifiManager(config.wifi_interface)
@@ -267,18 +269,21 @@ class AgriBot:
             self.stop.wait(self.cfg.heartbeat_interval)
 
     def refresh_ph(self):
-        """Read the probe now so pH stays current (skipped while the arm owns it)."""
+        """Read the probe now so pH is live (skipped while the arm owns it)."""
         if self.cfg.ph_source != "esp32" or not self.esp32.connected or self.arm.operation:
             return
         try:
-            self.ph.measure(3, interval=0.3, method="auto", log=False)
+            self.ph.measure(2, interval=0.2, method="live", log=False)
         except Exception as error:
-            print(f"[ph] Periodic read failed: {error}")
+            print(f"[ph] Live read failed: {error}")
+
+    def _ph_loop(self):
+        while not self.stop.wait(self.cfg.ph_live_interval):
+            self.refresh_ph()
 
     def _publisher(self):
         last_message = None
         while not self.stop.is_set():
-            self.refresh_ph()
             if self.backend.configured:
                 try:
                     self.publish_reading()
@@ -308,7 +313,7 @@ class AgriBot:
         self.esp32.start(self.stop)
         self.ble.start()
         self.drive.start(self.stop)
-        loops = [self._worker, self._heartbeat, self._publisher]
+        loops = [self._worker, self._heartbeat, self._publisher, self._ph_loop]
         if self.cfg.auto_scan_interval > 0:
             loops.append(self._auto_scanner)
         for loop in loops:

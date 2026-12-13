@@ -200,7 +200,7 @@ class PhProbe:
             source = f"ESP32 not connected: {self.link.error}" if not self.link.connected else "no probe measurement yet (POST /ph/sample)"
             return {"value": None, "status": status, "source": source}
         age = time.monotonic() - last["_monotonic"]
-        base = {"mv": last["mv"], "raw": last.get("raw"), "estimate": last.get("estimate"), "label": last.get("label"),
+        base = {"mv": last["mv"], "raw": last.get("raw"), "estimate": last.get("estimate"), "lastPh": last.get("ph"), "label": last.get("label"),
                 "method": last.get("method"), "at": last["at"], "ageSeconds": int(age), "warnings": last["warnings"]}
         if age > self.cfg.ph_max_age_seconds:
             return {"value": None, "status": "stale", "source": f"last measurement too old ({int(age)} s)", **base}
