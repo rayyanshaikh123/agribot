@@ -1,87 +1,8 @@
-import 'package:agribot/core/arm_controls.dart';
 import 'package:agribot/core/sensor_labels.dart';
 import 'package:agribot/models/robot.dart';
-import 'package:agribot/widgets/common.dart' show PillTone;
 import 'package:flutter_test/flutter_test.dart';
 
-/// GET /arm payload shaped like pi/agribot/arm.py Arm.state().
-Map<String, dynamic> arm({
-  String status = 'manual (uncommissioned)',
-  String? operation,
-  bool commissioned = false,
-  bool appControl = true,
-  bool nudgeAllowed = true,
-  bool retractAllowed = false,
-}) =>
-    {
-      'status': status,
-      'mode': 'manual',
-      'commissioned': commissioned,
-      'operation': operation,
-      'probe': 'unknown',
-      'controls': {
-        'appControl': appControl,
-        'nudgeAllowed': nudgeAllowed,
-        'retractAllowed': retractAllowed,
-      },
-    };
-
 void main() {
-  group('ArmPanelState', () {
-    test('no arm support or no robot: everything disabled', () {
-      final s = ArmPanelState.from(null);
-      expect(s.anyEnabled, isFalse);
-      expect(s.message, contains('not available'));
-    });
-
-    test('robot-side states disable every control with an explanation', () {
-      for (final (status, text) in [
-        ('esp32 disabled', 'switched off'),
-        ('offline', 'offline'),
-        ('motion disabled', 'disabled'),
-        ('config error', 'settings error'),
-      ]) {
-        final s = ArmPanelState.from(arm(status: status));
-        expect(s.anyEnabled, isFalse, reason: status);
-        expect(s.message, contains(text), reason: status);
-      }
-    });
-
-    test('only a busy arm disables the buttons: no token or app-control gate', () {
-      expect(ArmPanelState.from(arm(operation: 'nudge')).anyEnabled, isFalse);
-      final noFlag = ArmPanelState.from(arm(appControl: false));
-      expect(noFlag.canNudge, isTrue);
-    });
-
-    test('manual uncommissioned arm: nudge only, labelled as such', () {
-      final s = ArmPanelState.from(arm());
-      expect(s.canNudge, isTrue);
-      expect(s.canRetract, isFalse);
-      expect(s.message, contains('not commissioned'));
-      expect(s.tone, PillTone.warn);
-    });
-
-    test('arm panel never reports or depends on a wheel lock', () {
-      final s = ArmPanelState.from({...arm(), 'probe': 'partial'});
-      expect(s.canNudge, isTrue);
-      expect(s.message, isNot(contains('Wheels locked')));
-    });
-
-    test('Retract only when the robot offers it', () {
-      expect(ArmPanelState.from(arm(commissioned: true)).canRetract, isFalse);
-      final ready = ArmPanelState.from(arm(commissioned: true, retractAllowed: true));
-      expect(ready.canRetract, isTrue);
-      expect(ready.message, contains('Hold to move'));
-    });
-
-    test('last error is shown but does not grant anything', () {
-      final s = ArmPanelState.from(arm(nudgeAllowed: false), error: 'stop was just requested');
-      expect(s.message, 'stop was just requested');
-      expect(s.tone, PillTone.bad);
-      expect(s.canNudge, isFalse);
-    });
-  });
-
   group('sensor labels', () {
     const demo = {'dht22': 'simulated', 'rainfall': 'ok', 'ph': 'uncalibrated'};
 

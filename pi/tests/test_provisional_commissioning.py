@@ -136,7 +136,7 @@ class CommissioningTests(unittest.TestCase):
 
     def test_invalid_servo_settings_fall_back(self):
         cfg = make_config({"ARM_SERVO1_STOP": "150", "ARM_SERVO2_DIR": "2", "ARM_JOG_MAX_MS": "5000"})
-        self.assertEqual((cfg.arm_servo1_stop, cfg.arm_servo2_dir, cfg.arm_jog_max_ms), (96, 1, 400))
+        self.assertEqual((cfg.arm_servo1_stop, cfg.arm_servo2_dir, cfg.arm_jog_max_ms), (96, 1, 3000))
 
     def test_neutral_test_manual_only_bounded_and_clears_home(self):
         arm, fw = self.make({"ARM_MODE": "manual"})

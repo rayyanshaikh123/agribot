@@ -174,7 +174,7 @@ never moves at startup, never assumes the arm position, requires an operator `ho
 automatic insertion unless `ARM_MODE=auto` **and** `ARM_COMMISSIONED=true` **and** limits +
 insert steps are configured **and** pH is calibrated. The firmware is disarmed at boot, stops and
 disarms on STOP, bad input or 2.5 s without Pi traffic, and caps every move at 3 s
-(unhomed: 40 % / 400 ms).
+(any single move: at most 3 s).
 
 ### 5.1 Preparation (approval required for each motion step)
 1. Robot powered off, secured on the bench so the arm can swing freely and cannot hit anything
@@ -219,8 +219,8 @@ reset the ESP32 → servos start stopped and the Pi reports `unknown` (re-home n
 Mapping (configurable, not yet verified): servo 1 / ESP32 GPIO26 = **elbow**, servo 2 / GPIO25 =
 **wrist**, shoulder never commanded. **Up** = elbow `ARM_UP_ELBOW_DIR` and wrist `ARM_UP_WRIST_DIR`
 (opposite by default), started together (firmware `MOVE2`); **Down** reverses both. Each nudge is
-`ARM_NUDGE_SPEED` % for `ARM_NUDGE_MS` ms (≤ 40 % / 400 ms); the app repeats nudges while the
-button is held and sends STOP on release; the red STOP stops the wheels only (releasing Up/Down stops the arm).
+`ARM_NUDGE_SPEED` % for `ARM_NUDGE_MS` ms (default 100 % / 600 ms). In the app, Elbow and Wrist each
+have Up and Down: one tap = one move of that servo. The red STOP stops the wheels only.
 1. From the Pi first: `agribotctl.py up`, then `agribotctl.py down` (one nudge each). If "up"
    moves the probe down, swap both signs (`ARM_UP_ELBOW_DIR=-1`, `ARM_UP_WRIST_DIR=1`); if the
    elbow and wrist fight each other instead of lifting together, flip only the wrongly-turning

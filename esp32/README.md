@@ -102,7 +102,7 @@ Serial 115200 8N1, newline-terminated lines.
 * Every move has a duration (≤ 3 s) and ends by itself. One move per axis at a time,
   so repeated commands never queue up extra travel.
 * If the Pi sends nothing for 2.5 s while armed or moving, everything stops and is disarmed.
-* Until an axis is homed and has limits, only jogs of ≤ 40 % speed and ≤ 400 ms are accepted.
+* Every move is capped at 3 s (`MAX_MOVE_MS`); there is no smaller cap before homing, so app taps move at full strength.
 * With home and limits, moves whose end estimate would leave `[min, max]` are rejected, and a
   running move stops when its estimate reaches a limit.
 * The loop task is watched by the task watchdog. A hang resets the board, which restarts with

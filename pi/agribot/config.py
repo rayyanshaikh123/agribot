@@ -155,13 +155,13 @@ class Config:
     arm_servo2_stop: int
     arm_servo1_dir: int  # +1 / -1: which servo direction is "positive" travel
     arm_servo2_dir: int
-    arm_jog_max_ms: int  # manual jog duration cap (firmware caps unhomed jogs at 400)
+    arm_jog_max_ms: int  # manual jog duration cap (firmware: 3000 per move)
     arm_jog_max_speed: int
     # App "Arm Up / Arm Down" (servo 1 = elbow, servo 2 = wrist, moved together).
     arm_up_elbow_dir: int  # +1/-1: elbow (servo 1) speed sign for "up"
     arm_up_wrist_dir: int  # +1/-1: wrist (servo 2) speed sign for "up"; opposite of elbow by default
-    arm_nudge_speed: int  # % speed of one nudge (capped by ARM_JOG_MAX_SPEED)
-    arm_nudge_ms: int  # duration of one nudge (capped by ARM_JOG_MAX_MS)
+    arm_nudge_speed: int  # % speed of one app tap
+    arm_nudge_ms: int  # duration of one app tap
     arm_insert_steps: str  # "axis:speed:ms,..." from the home (retracted) pose
     arm_retract_speed: int
     arm_axis1_limits: str  # "min:max" in estimate units, measured after homing
@@ -310,12 +310,12 @@ def load_config():
         arm_servo2_stop=_servo_stop("ARM_SERVO2_STOP", 92),
         arm_servo1_dir=_direction("ARM_SERVO1_DIR"),
         arm_servo2_dir=_direction("ARM_SERVO2_DIR"),
-        arm_jog_max_ms=int(_clamped(_int("ARM_JOG_MAX_MS", 300), 20, 400)),
-        arm_jog_max_speed=int(_clamped(_int("ARM_JOG_MAX_SPEED", 30), 5, 40)),
+        arm_jog_max_ms=int(_clamped(_int("ARM_JOG_MAX_MS", 1000), 20, 3000)),
+        arm_jog_max_speed=int(_clamped(_int("ARM_JOG_MAX_SPEED", 100), 5, 100)),
         arm_up_elbow_dir=_direction("ARM_UP_ELBOW_DIR"),
         arm_up_wrist_dir=_direction_default("ARM_UP_WRIST_DIR", -1),
-        arm_nudge_speed=int(_clamped(_int("ARM_NUDGE_SPEED", 20), 5, 40)),
-        arm_nudge_ms=int(_clamped(_int("ARM_NUDGE_MS", 250), 50, 400)),
+        arm_nudge_speed=int(_clamped(_int("ARM_NUDGE_SPEED", 100), 5, 100)),
+        arm_nudge_ms=int(_clamped(_int("ARM_NUDGE_MS", 600), 50, 3000)),
         arm_insert_steps=_env("ARM_INSERT_STEPS"),
         arm_retract_speed=_clamped(_int("ARM_RETRACT_SPEED", 30), 5, 100),
         arm_axis1_limits=_env("ARM_AXIS1_LIMITS"),
@@ -348,10 +348,6 @@ def load_config():
     _check_pins(config)
     if config.arm_up_elbow_dir == config.arm_up_wrist_dir:
         CONFIG_WARNINGS.append("ARM_UP_ELBOW_DIR and ARM_UP_WRIST_DIR are equal: Arm Up turns both servos the same way (intended: opposite)")
-    if config.arm_nudge_speed > config.arm_jog_max_speed or config.arm_nudge_ms > config.arm_jog_max_ms:
-        config = dataclasses.replace(config, arm_nudge_speed=min(config.arm_nudge_speed, config.arm_jog_max_speed),
-                                     arm_nudge_ms=min(config.arm_nudge_ms, config.arm_jog_max_ms))
-        CONFIG_WARNINGS.append("ARM_NUDGE_SPEED/ARM_NUDGE_MS capped to ARM_JOG_MAX_SPEED/ARM_JOG_MAX_MS")
     if config.sensor_demo_mode and config.dht_backend != "none":
         CONFIG_WARNINGS.append("SENSOR_DEMO_MODE is ignored because DHT_BACKEND is not 'none': the real DHT22 is used")
     for warning in CONFIG_WARNINGS:

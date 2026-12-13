@@ -124,7 +124,7 @@ class FakeFirmware:
                         return err("disarmed")
                     if ax["moving"]:
                         return err(f"axis {a}: axis busy")
-                    if not (ax["homed"] and ax["limits"]) and (abs(speed) > 40 or ms > 400):
+                    if not (ax["homed"] and ax["limits"]) and (abs(speed) > 100 or ms > 3000):
                         return err(f"axis {a}: not homed/limited: jog only")
                     if ax["homed"] and ax["limits"] and not ax["min"] <= ax["pos"] + speed * ms / 100 <= ax["max"]:
                         return err(f"axis {a}: would exceed limit")
@@ -142,7 +142,7 @@ class FakeFirmware:
                 if ax["moving"]:
                     return err("axis busy")
                 bounded = ax["homed"] and ax["limits"]
-                if not bounded and (abs(speed) > 40 or ms > 400):
+                if not bounded and (abs(speed) > 100 or ms > 3000):
                     return err("not homed/limited: jog only")
                 if bounded:
                     target = ax["pos"] + speed * ms / 100

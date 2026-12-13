@@ -48,8 +48,9 @@ class FirmwareContractTests(unittest.TestCase):
 
     def test_motion_caps_match(self):
         self.assertEqual(sketch_int("MAX_MOVE_MS"), arm_module.MAX_STEP_MS)
-        self.assertEqual(sketch_int("JOG_MAX_MS"), arm_module.JOG_MAX_MS)
-        self.assertEqual(sketch_int("JOG_MAX_SPEED"), arm_module.JOG_MAX_SPEED_UNHOMED)
+        # No extra cap before commissioning: full speed, only the per-move time cap.
+        self.assertEqual(sketch_int("JOG_MAX_MS"), sketch_int("MAX_MOVE_MS"))
+        self.assertEqual(sketch_int("JOG_MAX_SPEED"), 100)
         self.assertEqual(sketch_int("RAW_MAX_OFFSET"), arm_module.RAW_MAX_OFFSET)
         cfg = make_config({"ARM_NUDGE_SPEED": "999", "ARM_NUDGE_MS": "99999"})
         self.assertLessEqual(cfg.arm_nudge_speed, sketch_int("JOG_MAX_SPEED"))
@@ -101,9 +102,8 @@ class StopRaceTests(unittest.TestCase):
 
         link.request = request
         arm._stopped_at = 0
-        with mock.patch.object(arm_module, "STOP_LATCH_SECONDS", 0):
-            with self.assertRaisesRegex(ArmError, "stopped by request"):
-                arm.nudge("up")
+        with self.assertRaisesRegex(ArmError, "stopped by request"):
+            arm.nudge("up")
         self.assertEqual(link.fw.move2_log, [])  # no servo command went out
         self.assertFalse(link.fw.armed)
 

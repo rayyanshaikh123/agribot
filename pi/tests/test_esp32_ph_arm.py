@@ -239,7 +239,7 @@ class ArmWorkflowTests(unittest.TestCase):
         self.assertAlmostEqual(result["pos"], -60, delta=1)
         self.assertFalse(fw.armed)  # disarmed again after the operation
         with self.assertRaisesRegex(ArmError, "unhomed|jog needs"):
-            arm.jog(1, -30, 900)  # longer than a jog is allowed to be
+            arm.jog(1, -30, 5000)  # longer than a single move may be
         arm.home()
         self.assertEqual(arm.probe, "retracted")
         with self.assertRaisesRegex(ArmError, "needs auto"):

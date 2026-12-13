@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../core/arm_controls.dart';
 import '../core/crop_advice.dart';
 import '../core/sensor_labels.dart';
 import '../core/theme.dart';
@@ -26,10 +25,8 @@ import 'scan_screen.dart';
 /// Driving and the arm are independent: either can be used while the other
 /// is moving, and neither one's state blocks the other.
 ///
-/// Arm (pH probe): hold Up/Down to move the elbow (servo 1) and wrist (servo 2)
-/// together in short capped nudges; releasing stops both. The Pi and ESP32
-/// enforce every limit and timeout; this screen only offers what the robot
-/// reports as allowed (see core/arm_controls.dart).
+/// Arm (pH probe): Elbow and Wrist each have Up and Down. One tap = one move
+/// of that servo; nothing else gates it.
 class DriveScreen extends StatefulWidget {
   const DriveScreen({super.key});
 
@@ -65,8 +62,7 @@ class _DriveScreenState extends State<DriveScreen> {
   bool _alive = true;
 
   Map<String, dynamic>? _arm; // GET /arm from the Pi, null if unsupported/unreachable
-  String? _armHeld; // e.g. 'elbow-up' while a button is held
-  String? _armError;
+  final Set<String> _armBusy = {}; // taps still moving, e.g. 'elbow-up'
 
   @override
   void initState() {
@@ -244,7 +240,6 @@ class _DriveScreenState extends State<DriveScreen> {
     _alive = false;
     _driveTimer?.cancel();
     _sensorTimer?.cancel();
-    _armHeld = null;
     final pi = _pi;
     if (pi != null) {
       Future.wait([
@@ -270,84 +265,25 @@ class _DriveScreenState extends State<DriveScreen> {
 
   // --- arm ------------------------------------------------------------------
 
-  ArmPanelState get _armState => ArmPanelState.from(_pi == null ? null : _arm, error: _armError);
-
-  /// Repeats short capped nudges while the button is held; each one ends by itself on the Pi.
-  /// [joint] 'elbow' or 'wrist': each servo has its own Up / Down.
-  Future<void> _armHold(String joint, String direction) async {
+  /// One tap = one move of that servo ('elbow' or 'wrist'), 'up' or 'down'.
+  Future<void> _armTap(String joint, String direction) async {
     final pi = _pi;
-    if (pi == null || !_armState.canNudge || _armHeld != null) return;
+    if (pi == null) return;
     final key = '$joint-$direction';
     HapticFeedback.selectionClick();
-    setState(() {
-      _armHeld = key;
-      _armError = null;
-    });
-    while (_alive && _armHeld == key && identical(pi, _pi)) {
-      try {
-        await pi.armNudge(direction, joint: joint);
-      } catch (e) {
-        // A request refused just after release (stop latch) is expected: ignore it.
-        if (_alive && _armHeld == key) {
-          setState(() {
-            _armError = e.toString().replaceFirst('Exception: ', '');
-            _armHeld = null;
-          });
-          pi.armStop().catchError((_) => <String, dynamic>{});
-        }
-        break;
-      }
-    }
-    _pollStatus();
-  }
-
-  void _armRelease() {
-    if (_armHeld == null) return;
-    setState(() => _armHeld = null);
-    _pi?.armStop().catchError((_) => <String, dynamic>{});
-  }
-
-  Future<void> _retract() async {
-    final pi = _pi;
-    if (pi == null || !_armState.canRetract) return;
-    final confirmed = await _showArmConfirmSheet(
-      title: 'Retract the arm',
-      body: "Runs the robot's commissioned retract sequence back to the rest pose. Before starting, check that:",
-      checks: const ['Hands and objects are clear of the arm'],
-      footnote: 'The position is an estimate from timed moves. Watch the arm and press STOP if anything looks wrong.',
-      action: 'Start retract',
-    );
-    if (confirmed != true || !mounted) return;
-    await _runArmRequest(() => pi.armRetract(), success: 'Retracting. Watch the arm; STOP stops it.');
-  }
-
-  Future<void> _runArmRequest(Future<Map<String, dynamic>> Function() request, {required String success}) async {
+    setState(() => _armBusy.add(key));
     try {
-      await request();
-      if (!mounted) return;
-      setState(() => _armError = null);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(success)));
+      await pi.armNudge(direction, joint: joint);
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not done: ${e.toString().replaceFirst('Exception: ', '')}')));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('Arm: ${e.toString().replaceFirst('Exception: ', '')}')));
+      }
+    } finally {
+      if (mounted) setState(() => _armBusy.remove(key));
     }
-    _pollStatus();
   }
-
-  Future<bool?> _showArmConfirmSheet({
-    required String title,
-    required String body,
-    required List<String> checks,
-    required String footnote,
-    required String action,
-  }) =>
-      showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: AgriColors.surface,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(34))),
-        builder: (_) => _ArmConfirmSheet(title: title, body: body, checks: checks, footnote: footnote, action: action),
-      );
 
   // --- layout ---------------------------------------------------------------
 
@@ -605,96 +541,53 @@ class _DriveScreenState extends State<DriveScreen> {
         ),
       );
 
-  /// pH-probe arm only: Up / Down (hold) and Retract. Independent of the wheels.
+  /// Elbow and Wrist, each with Up and Down: one tap = one move. Independent of the wheels.
   Widget _armCard() {
-    final state = _armState;
-    final toneColor = switch (state.tone) {
-      PillTone.good => AgriColors.mintStrong,
-      PillTone.bad => AgriColors.error,
-      PillTone.warn => AgriColors.warning,
-      _ => AgriColors.textOnDarkMuted,
-    };
+    final status = _arm?['status'];
+    final offline = _arm == null || status == 'offline' || status == 'esp32 disabled';
     return _Glass(
       radius: 24,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Icon(Icons.precision_manufacturing_outlined, size: 16, color: AgriColors.mint),
-            const SizedBox(width: 4),
-            const Expanded(child: Text('Arm', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800))),
+          const Row(children: [
+            Icon(Icons.precision_manufacturing_outlined, size: 16, color: AgriColors.mint),
+            SizedBox(width: 4),
+            Expanded(child: Text('Arm', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800))),
           ]),
           const SizedBox(height: 8),
-          if (_arm != null) ...[
-            for (final (joint, label) in const [('elbow', 'Elbow'), ('wrist', 'Wrist')]) ...[
-              Text(label, textAlign: TextAlign.center, style: const TextStyle(color: AgriColors.textOnDarkMuted, fontSize: 11, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Row(children: [
-                Expanded(child: _holdButton(joint, 'up', Icons.keyboard_arrow_up, state.canNudge)),
-                const SizedBox(width: 4),
-                Expanded(child: _holdButton(joint, 'down', Icons.keyboard_arrow_down, state.canNudge)),
-              ]),
-              const SizedBox(height: 8),
-            ],
-            if (state.canRetract) ...[
-              const SizedBox(height: 6),
-              _actionButton('Retract', Icons.u_turn_left, _retract, enabled: true),
-            ],
+          for (final (joint, label) in const [('elbow', 'Elbow'), ('wrist', 'Wrist')]) ...[
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(color: AgriColors.textOnDarkMuted, fontSize: 11, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Row(children: [
+              Expanded(child: _tapButton(joint, 'up', Icons.keyboard_arrow_up)),
+              const SizedBox(width: 4),
+              Expanded(child: _tapButton(joint, 'down', Icons.keyboard_arrow_down)),
+            ]),
             const SizedBox(height: 8),
           ],
-          Text(
-            state.message,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: toneColor, fontSize: 10, height: 1.3, fontWeight: FontWeight.w700),
-          ),
+          if (offline)
+            const Text('Arm offline', textAlign: TextAlign.center, style: TextStyle(color: AgriColors.warning, fontSize: 10, fontWeight: FontWeight.w700)),
         ]),
       ),
     );
   }
 
-  Widget _holdButton(String joint, String direction, IconData icon, bool enabled) {
-    final active = _armHeld == '$joint-$direction';
-    final fg = !enabled ? Colors.white38 : active ? AgriColors.forest : Colors.white;
+  Widget _tapButton(String joint, String direction, IconData icon) {
+    final busy = _armBusy.contains('$joint-$direction');
     return Semantics(
       button: true,
-      enabled: enabled,
-      label: '$joint $direction, hold to move',
-      child: Listener(
-        onPointerDown: enabled ? (_) => _armHold(joint, direction) : null,
-        onPointerUp: (_) => _armRelease(),
-        onPointerCancel: (_) => _armRelease(),
+      label: '$joint $direction',
+      child: GestureDetector(
+        onTap: _pi == null ? null : () => _armTap(joint, direction),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           height: 44,
           decoration: BoxDecoration(
-            color: active ? AgriColors.mint : Colors.white.withValues(alpha: enabled ? 0.12 : 0.05),
+            color: busy ? AgriColors.mint : Colors.white.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(14),
           ),
-          child: Icon(icon, size: 26, color: fg),
-        ),
-      ),
-    );
-  }
-
-  Widget _actionButton(String label, IconData icon, VoidCallback onTap, {required bool enabled}) {
-    final fg = enabled ? AgriColors.mint : Colors.white38;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      child: GestureDetector(
-        onTap: enabled ? onTap : null,
-        child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(border: Border.all(color: enabled ? AgriColors.mint : Colors.white24), borderRadius: BorderRadius.circular(16)),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(icon, size: 16, color: fg),
-            const SizedBox(width: 4),
-            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w800))),
-          ]),
+          child: Icon(icon, size: 26, color: busy ? AgriColors.forest : Colors.white),
         ),
       ),
     );
@@ -724,7 +617,7 @@ class _GlassNote extends StatelessWidget {
       );
 }
 
-/// Sheet header used by the arm sheets (same pattern as share_network_sheet.dart).
+/// Sheet header (same pattern as share_network_sheet.dart).
 class _SheetHeader extends StatelessWidget {
   const _SheetHeader({required this.title, required this.subtitle});
   final String title, subtitle;
@@ -744,52 +637,6 @@ class _SheetHeader extends StatelessWidget {
           IconButton.filledTonal(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
         ]),
       ]);
-}
-
-/// Operator check-list before an arm action. The action button stays disabled
-/// until every item is ticked.
-class _ArmConfirmSheet extends StatefulWidget {
-  const _ArmConfirmSheet({required this.title, required this.body, required this.checks, required this.footnote, required this.action});
-  final String title, body, footnote, action;
-  final List<String> checks;
-  @override
-  State<_ArmConfirmSheet> createState() => _ArmConfirmSheetState();
-}
-
-class _ArmConfirmSheetState extends State<_ArmConfirmSheet> {
-  late final List<bool> _ticked = List<bool>.filled(widget.checks.length, false);
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _SheetHeader(title: widget.title, subtitle: widget.body),
-            const SizedBox(height: 6),
-            for (var i = 0; i < widget.checks.length; i++)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: AgriColors.primary,
-                value: _ticked[i],
-                onChanged: (v) => setState(() => _ticked[i] = v ?? false),
-                title: Text(widget.checks[i], style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-              ),
-            Container(
-              margin: const EdgeInsets.only(top: 6, bottom: 14),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: const Color(0xFFFBF1DD), borderRadius: BorderRadius.circular(18)),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Icon(Icons.info, color: AgriColors.warning, size: 20),
-                const SizedBox(width: 10),
-                Expanded(child: Text(widget.footnote, style: const TextStyle(fontSize: 12, height: 1.4))),
-              ]),
-            ),
-            PrimaryButton(label: widget.action, onPressed: _ticked.every((t) => t) ? () => Navigator.pop(context, true) : null),
-          ]),
-        ),
-      );
 }
 
 /// Frosted panel that sits over the camera image.

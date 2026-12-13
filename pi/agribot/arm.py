@@ -48,11 +48,8 @@ MAX_STEP_MS = 3000  # must match MAX_MOVE_MS in the firmware
 RETRACT_CHUNK_MS = 2500
 HOME_TOLERANCE = 15.0  # estimate units treated as "at home"
 POLL_SECONDS = 0.15  # STATUS polling while moving
-JOG_MAX_MS = 400  # firmware cap for unhomed axes; ARM_JOG_MAX_MS may be lower
-JOG_MAX_SPEED_UNHOMED = 40
 RAW_MAX_OFFSET = 10  # neutral test stays within stop +/- 10 (firmware enforces too)
 NEUTRAL_TEST_MAX_MS = 3000
-STOP_LATCH_SECONDS = 0.5  # after a stop, nudges are refused briefly (late in-flight requests)
 NUDGE_DIRECTIONS = ("up", "down")
 NUDGE_JOINTS = (None, "elbow", "wrist")
 MODES = ("disabled", "manual", "auto")
@@ -359,13 +356,14 @@ class Arm:
         if order[self.mode] < order[needed]:
             raise ArmError(f"ARM_MODE={self.mode} does not allow this (needs {needed}); see docs/COMMISSIONING.md")
 
-    def _begin(self, name, needed_mode):
-        self._require_mode(needed_mode)
+    def _begin(self, name, needed_mode, wait=0):
+        if needed_mode:
+            self._require_mode(needed_mode)
         if not self.link.enabled:
             raise ArmError("Arm unavailable: ESP32_ENABLED=false")
         if not self.link.connected:
             raise ArmError(f"ESP32 not connected: {self.link.error}")
-        if not self._op_lock.acquire(blocking=False):
+        if not self._op_lock.acquire(timeout=wait) if wait else not self._op_lock.acquire(blocking=False):
             raise ArmError(f"Arm busy ({self.operation})")
         self.operation = name
         self._abort.clear()
@@ -389,9 +387,9 @@ class Arm:
         print(f"[arm] {name} {level} (probe {self.probe})")
         return result
 
-    def _execute(self, name, needed_mode, body, steps=(), background=False):
+    def _execute(self, name, needed_mode, body, steps=(), background=False, wait=0):
         """Run an operation with the lock held; optionally in a background thread."""
-        self._begin(name, needed_mode)
+        self._begin(name, needed_mode, wait)
         self.workflow = Workflow(name, steps) if steps else None
 
         def run():
@@ -456,8 +454,6 @@ class Arm:
             raise ArmError("direction must be 'up' or 'down'")
         if joint not in NUDGE_JOINTS:
             raise ArmError("joint must be 'elbow', 'wrist' or omitted (both)")
-        if time.monotonic() - self._stopped_at < STOP_LATCH_SECONDS:
-            raise ArmError("stop was just requested; release and press again")
         sign = 1 if direction == "up" else -1
         elbow = sign * self.cfg.arm_up_elbow_dir * self.cfg.arm_nudge_speed if joint in (None, "elbow") else 0
         wrist = sign * self.cfg.arm_up_wrist_dir * self.cfg.arm_nudge_speed if joint in (None, "wrist") else 0
@@ -469,7 +465,9 @@ class Arm:
             pos = self._move2(elbow, wrist, ms)
             return {"direction": direction, "joint": joint or "both", "elbowSpeed": elbow, "wristSpeed": wrist, "ms": ms, "pos": pos}
 
-        return self._execute("nudge", "manual", body)
+        # App taps: no ARM_MODE/commissioning gate, and a tap during the previous
+        # move waits for it instead of failing.
+        return self._execute("nudge", None, body, wait=ms / 1000 + 3)
 
     def neutral_test(self, axis, value, ms):
         """Hold one raw servo value near neutral for a short time to find the true

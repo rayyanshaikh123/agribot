@@ -50,11 +50,7 @@ class PiClient {
   /// One short, capped arm move. No token: the arm is open to the app like driving.
   /// [joint] 'elbow' or 'wrist' moves only that servo; null moves both together.
   Future<Map<String, dynamic>> armNudge(String direction, {String? joint}) =>
-      _post('/arm/nudge', {'direction': direction, 'joint': ?joint}, timeout: const Duration(seconds: 3));
-
-  /// Starts the robot's commissioned retract sequence (202 Accepted; poll [arm]).
-  /// The Pi only offers it (controls.retractAllowed) for a commissioned, homed arm.
-  Future<Map<String, dynamic>> armRetract() => _post('/arm/retract', {}, timeout: const Duration(seconds: 4));
+      _post('/arm/nudge', {'direction': direction, 'joint': ?joint}, timeout: const Duration(seconds: 10));
 
   /// Stops both arm servos.
   Future<Map<String, dynamic>> armStop() => _post('/arm/stop', {});
