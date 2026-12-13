@@ -103,7 +103,6 @@ class Config:
     # Local HTTP API (diagnostics, app driving, arm commissioning).
     host: str
     port: int
-    local_api_token: str  # required for arm motion from non-loopback clients
     # Backend connection.
     backend_url: str
     robot_key: str
@@ -157,7 +156,6 @@ class Config:
     arm_jog_max_ms: int  # manual jog duration cap (firmware caps unhomed jogs at 400)
     arm_jog_max_speed: int
     # App "Arm Up / Arm Down" (servo 1 = elbow, servo 2 = wrist, moved together).
-    arm_app_control: bool  # allow nudges from the app over the LAN (also needs AGRIBOT_LOCAL_TOKEN)
     arm_up_elbow_dir: int  # +1/-1: elbow (servo 1) speed sign for "up"
     arm_up_wrist_dir: int  # +1/-1: wrist (servo 2) speed sign for "up"; opposite of elbow by default
     arm_nudge_speed: int  # % speed of one nudge (capped by ARM_JOG_MAX_SPEED)
@@ -260,7 +258,6 @@ def load_config():
     config = Config(
         host=_env("AGRIBOT_HOST", "0.0.0.0"),
         port=_int("AGRIBOT_PORT", 8000),
-        local_api_token=_env("AGRIBOT_LOCAL_TOKEN"),
         backend_url=_env("AGRIBOT_BACKEND_URL").rstrip("/"),
         robot_key=_env("ROBOT_INGEST_KEY"),
         latitude=_float("ROBOT_LATITUDE", 19.047838),
@@ -311,7 +308,6 @@ def load_config():
         arm_servo2_dir=_direction("ARM_SERVO2_DIR"),
         arm_jog_max_ms=int(_clamped(_int("ARM_JOG_MAX_MS", 300), 20, 400)),
         arm_jog_max_speed=int(_clamped(_int("ARM_JOG_MAX_SPEED", 30), 5, 40)),
-        arm_app_control=_flag("ARM_APP_CONTROL", "false"),
         arm_up_elbow_dir=_direction("ARM_UP_ELBOW_DIR"),
         arm_up_wrist_dir=_direction_default("ARM_UP_WRIST_DIR", -1),
         arm_nudge_speed=int(_clamped(_int("ARM_NUDGE_SPEED", 20), 5, 40)),

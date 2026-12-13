@@ -225,10 +225,9 @@ button is held and sends STOP on release; the red STOP stops the wheels only (re
    moves the probe down, swap both signs (`ARM_UP_ELBOW_DIR=-1`, `ARM_UP_WRIST_DIR=1`); if the
    elbow and wrist fight each other instead of lifting together, flip only the wrongly-turning
    one. Restart after each change.
-2. Enable the app: set a strong `AGRIBOT_LOCAL_TOKEN`, `ARM_APP_CONTROL=true`, restart; in the
-   app's Drive screen tap the **key** icon on the Arm bar and enter the token (stored in the iOS
-   Keychain). The buttons stay disabled, with the reason shown, unless the robot reports app
-   control on and an arm mode that allows motion. **Retract** appears only for a
+2. Use the app: the Drive screen's Arm card has Elbow and Wrist Up/Down hold buttons. No token
+   or app-control setting is needed; the buttons work whenever the arm mode allows motion
+   (`ARM_MODE=manual|auto`) and the ESP32 is connected. **Retract** appears only for a
    commissioned (`ARM_COMMISSIONED=true`), homed arm.
 3. Test hold/release, release mid-move (must stop at once), STOP button, and Wi-Fi loss while
    holding (the current nudge ends by itself within `ARM_NUDGE_MS`; the ESP32 disarms after 2.5 s).
@@ -296,7 +295,7 @@ gpioinfo -c gpiochip0 | grep -E 'line +(5|6|12|13|16|24|26|27):'
 ```
 
 ## 10. Local API safety
-* `POST /drive` is unauthenticated on the LAN (the app uses it). Use trusted networks/hotspots only.
-* Arm motion endpoints (`/arm/jog|neutral-test|home|retract|insert`, `/ph/measure`) accept only the
-  Pi itself or `X-AgriBot-Token: $AGRIBOT_LOCAL_TOKEN`. `/ph/read` and `/ph/sample` never move anything.
+* `POST /drive` and the arm motion endpoints (`/arm/nudge|jog|neutral-test|home|retract|insert`,
+  `/ph/measure`) are unauthenticated on the LAN (the app uses them, no token). Use trusted
+  networks/hotspots only. `/ph/read` and `/ph/sample` never move anything.
 * Stopping is always allowed: `POST /stop`, `/drive/stop`, `/arm/stop`.

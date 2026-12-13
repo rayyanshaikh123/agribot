@@ -1,5 +1,6 @@
 """Arm Up / Arm Down (elbow = servo 1, wrist = servo 2) with all hardware mocked."""
 
+import io
 import json
 import threading
 import time
@@ -33,7 +34,6 @@ class NudgeConfigTests(unittest.TestCase):
     def test_defaults(self):
         cfg = make_config()
         self.assertEqual(cfg.arm_mode, "disabled")
-        self.assertFalse(cfg.arm_app_control)
         self.assertEqual((cfg.arm_up_elbow_dir, cfg.arm_up_wrist_dir), (1, -1))  # opposite
         self.assertEqual((cfg.arm_nudge_speed, cfg.arm_nudge_ms), (20, 250))
 
@@ -221,7 +221,7 @@ class NudgeHttpTests(unittest.TestCase):
         with urllib.request.urlopen(base + "/arm", timeout=5) as response:
             controls = json.loads(response.read())["data"]["controls"]
         self.assertTrue(controls["nudgeAllowed"])
-        self.assertFalse(controls["appControl"])
+        self.assertTrue(controls["appControl"])  # always on: no app-control switch
         self.assertEqual(self.post(base + "/arm/stop", {})[0], 200)
         status, body = self.post(base + "/arm/nudge", {"direction": "up"})
         self.assertEqual(status, 409)  # stop latch
@@ -233,27 +233,22 @@ class NudgeHttpTests(unittest.TestCase):
         self.assertIn("ARM_MODE=disabled", body["message"])
         self.assertEqual(bot.esp32.fw.move2_log, [])
 
-    def test_remote_app_needs_flag_and_token(self):
+    def test_app_on_the_lan_moves_the_arm_without_a_token(self):
         from test_http_api import build_bot
 
-        for env, token, expected in (
-            ({"ARM_MODE": "manual", "AGRIBOT_LOCAL_TOKEN": "t0k"}, "t0k", "ARM_APP_CONTROL=false"),
-            ({"ARM_MODE": "manual", "ARM_APP_CONTROL": "true"}, "", "X-AgriBot-Token"),
-            ({"ARM_MODE": "manual", "ARM_APP_CONTROL": "true", "AGRIBOT_LOCAL_TOKEN": "t0k"}, "bad", "X-AgriBot-Token"),
-        ):
-            bot = build_bot(env)
-            handler_cls = agribot_service.make_handler(bot)
-            handler = handler_cls.__new__(handler_cls)
-            handler.client_address = ("192.168.1.50", 5555)
-            handler.headers = {"X-AgriBot-Token": token} if token else {}
-            handler.command, handler.path = "POST", "/arm/nudge"
-            sent = []
-            handler._send = lambda status, payload, content_type=None: sent.append((status, payload))
-            handler._handle()
-            self.assertEqual(sent[0][0], 403, env)
-            self.assertIn(expected, sent[0][1]["message"])
-            self.assertEqual(bot.esp32.fw.move2_log, [])
-
+        bot = build_bot({"ARM_MODE": "manual"})
+        handler_cls = agribot_service.make_handler(bot)
+        handler = handler_cls.__new__(handler_cls)
+        handler.client_address = ("192.168.1.50", 5555)  # the phone, not the Pi
+        raw = json.dumps({"direction": "up", "joint": "wrist"}).encode()
+        handler.headers = {"Content-Length": str(len(raw))}  # no X-AgriBot-Token
+        handler.rfile = io.BytesIO(raw)
+        handler.command, handler.path = "POST", "/arm/nudge"
+        sent = []
+        handler._send = lambda status, payload, content_type=None: sent.append((status, payload))
+        handler._handle()
+        self.assertEqual(sent[0][0], 200, sent[0][1])
+        self.assertEqual(len(bot.esp32.fw.move2_log), 1)
 
 if __name__ == "__main__":
     unittest.main()

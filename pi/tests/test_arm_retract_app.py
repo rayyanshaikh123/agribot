@@ -55,10 +55,10 @@ class RetractFromAppTests(unittest.TestCase):
         self.assertFalse(bot.arm.state()["controls"]["retractAllowed"])
         self.assertFalse(bot.arm.state(include_firmware=False)["controls"]["retractAllowed"])
 
-    def test_app_control_off_is_forbidden(self):
-        bot = self.make({**COMMISSIONED, "ARM_APP_CONTROL": "false"})
+    def test_retract_needs_no_app_control_switch(self):
+        bot = self.make({**COMMISSIONED, "ARM_APP_CONTROL": "false"})  # setting is ignored now
         status, payload = self.remote(bot, "/arm/retract")
-        self.assertEqual(status, 403)
+        self.assertNotEqual(status, 403, payload)
 
     def test_commissioned_homed_arm_retracts_from_app(self):
         bot = self.make(COMMISSIONED)

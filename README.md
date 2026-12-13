@@ -737,9 +737,8 @@ curl http://PI_IP:8000/arm                    # probe arm state and last workflo
 ```
 
 Each reading in `/sensors` carries a status (`ok`, `stale`, `unavailable`, `placeholder`,
-`not_installed`, `simulated`). Arm motion endpoints (`/arm/jog|home|retract|insert`,
-`/ph/measure`) only accept requests from the Pi itself or with the `AGRIBOT_LOCAL_TOKEN`
-header. On the Pi, `pi/tools/agribotctl.py` wraps all of this. Commissioning the ESP32, pH
+`not_installed`, `simulated`). Arm motion endpoints (`/arm/nudge|jog|home|retract|insert`,
+`/ph/measure`) are open on the LAN like driving, with no token. On the Pi, `pi/tools/agribotctl.py` wraps all of this. Commissioning the ESP32, pH
 probe and arm is described in [docs/COMMISSIONING.md](docs/COMMISSIONING.md), and the
 firmware in [esp32/README.md](esp32/README.md).
 

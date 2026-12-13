@@ -15,7 +15,6 @@ moves at startup: the wheels only follow the app/controller, and the arm only
 moves on an explicit, authorised request in the ARM_MODE that allows it.
 """
 
-import hmac
 import json
 import queue
 import signal
@@ -353,16 +352,6 @@ def make_handler(bot):
         def _is_loopback(self):
             return self.client_address[0] in ("127.0.0.1", "::1")
 
-        def _authorize_motion(self):
-            """Arm motion: loopback clients, or the AGRIBOT_LOCAL_TOKEN header."""
-            if self._is_loopback():
-                return
-            token = bot.cfg.local_api_token
-            given = self.headers.get("X-AgriBot-Token", "")
-            if token and hmac.compare_digest(given.encode(), token.encode()):
-                return
-            raise Forbidden("Arm motion is only accepted from the Pi itself or with X-AgriBot-Token (AGRIBOT_LOCAL_TOKEN).")
-
         def _send(self, status, payload, content_type="application/json"):
             body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
             self.send_response(status)
@@ -438,9 +427,7 @@ def make_handler(bot):
             if post and path == "/arm/stop":
                 return self._send(200, {"success": True, "data": bot.arm.stop("HTTP /arm/stop")})
             if post and path in ("/arm/jog", "/arm/nudge", "/arm/neutral-test", "/arm/home", "/arm/retract", "/arm/insert", "/ph/measure"):
-                self._authorize_motion()
-                if path in ("/arm/nudge", "/arm/retract") and not self._is_loopback() and not bot.cfg.arm_app_control:
-                    raise Forbidden("Arm control from the app is off (ARM_APP_CONTROL=false).")
+                # No token or app-control switch: arm motion is open to the app like driving.
                 if path == "/arm/retract" and not self._is_loopback() and not bot.cfg.arm_commissioned:
                     raise ArmError("Retract from the app needs a commissioned arm (ARM_COMMISSIONED=true); use agribotctl.py on the Pi during commissioning.")
                 body = self._body()

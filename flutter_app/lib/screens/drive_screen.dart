@@ -4,7 +4,6 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../core/arm_controls.dart';
@@ -65,20 +64,14 @@ class _DriveScreenState extends State<DriveScreen> {
   bool _snapping = false; // a Snap & detect is running on the robot
   bool _alive = true;
 
-  static const _storage = FlutterSecureStorage();
-  static const _armTokenKey = 'agribot_arm_token';
   Map<String, dynamic>? _arm; // GET /arm from the Pi, null if unsupported/unreachable
   String? _armHeld; // e.g. 'elbow-up' while a button is held
   String? _armError;
-  String _armToken = '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _connect());
-    _storage.read(key: _armTokenKey).then((value) {
-      if (mounted && value != null) setState(() => _armToken = value);
-    });
   }
 
   /// The robot's address: the heartbeat's (refreshed every few seconds) while the
@@ -277,7 +270,7 @@ class _DriveScreenState extends State<DriveScreen> {
 
   // --- arm ------------------------------------------------------------------
 
-  ArmPanelState get _armState => ArmPanelState.from(_pi == null ? null : _arm, hasToken: _armToken.isNotEmpty, error: _armError);
+  ArmPanelState get _armState => ArmPanelState.from(_pi == null ? null : _arm, error: _armError);
 
   /// Repeats short capped nudges while the button is held; each one ends by itself on the Pi.
   /// [joint] 'elbow' or 'wrist': each servo has its own Up / Down.
@@ -292,7 +285,7 @@ class _DriveScreenState extends State<DriveScreen> {
     });
     while (_alive && _armHeld == key && identical(pi, _pi)) {
       try {
-        await pi.armNudge(direction, _armToken, joint: joint);
+        await pi.armNudge(direction, joint: joint);
       } catch (e) {
         // A request refused just after release (stop latch) is expected: ignore it.
         if (_alive && _armHeld == key) {
@@ -314,24 +307,6 @@ class _DriveScreenState extends State<DriveScreen> {
     _pi?.armStop().catchError((_) => <String, dynamic>{});
   }
 
-  Future<void> _editArmToken() async {
-    final value = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AgriColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(34))),
-      builder: (_) => _ArmTokenSheet(initial: _armToken),
-    );
-    if (value == null) return;
-    await _storage.write(key: _armTokenKey, value: value);
-    if (mounted) {
-      setState(() {
-        _armToken = value;
-        _armError = null;
-      });
-    }
-  }
-
   Future<void> _retract() async {
     final pi = _pi;
     if (pi == null || !_armState.canRetract) return;
@@ -343,7 +318,7 @@ class _DriveScreenState extends State<DriveScreen> {
       action: 'Start retract',
     );
     if (confirmed != true || !mounted) return;
-    await _runArmRequest(() => pi.armRetract(_armToken), success: 'Retracting. Watch the arm; STOP stops it.');
+    await _runArmRequest(() => pi.armRetract(), success: 'Retracting. Watch the arm; STOP stops it.');
   }
 
   Future<void> _runArmRequest(Future<Map<String, dynamic>> Function() request, {required String success}) async {
@@ -648,14 +623,6 @@ class _DriveScreenState extends State<DriveScreen> {
             const Icon(Icons.precision_manufacturing_outlined, size: 16, color: AgriColors.mint),
             const SizedBox(width: 4),
             const Expanded(child: Text('Arm', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800))),
-            Semantics(
-              button: true,
-              label: _armToken.isEmpty ? 'Add arm token' : 'Change arm token',
-              child: GestureDetector(
-                onTap: _editArmToken,
-                child: Icon(Icons.key_outlined, size: 18, color: state.needsToken ? AgriColors.warning : AgriColors.textOnDarkMuted),
-              ),
-            ),
           ]),
           const SizedBox(height: 8),
           if (_arm != null) ...[
@@ -777,64 +744,6 @@ class _SheetHeader extends StatelessWidget {
           IconButton.filledTonal(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
         ]),
       ]);
-}
-
-/// Enter the token that matches AGRIBOT_LOCAL_TOKEN on the robot. Stored in the
-/// iOS Keychain / Android Keystore via flutter_secure_storage.
-class _ArmTokenSheet extends StatefulWidget {
-  const _ArmTokenSheet({required this.initial});
-  final String initial;
-  @override
-  State<_ArmTokenSheet> createState() => _ArmTokenSheetState();
-}
-
-class _ArmTokenSheetState extends State<_ArmTokenSheet> {
-  late final _token = TextEditingController(text: widget.initial);
-  bool _show = false;
-
-  @override
-  void dispose() {
-    _token.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const _SheetHeader(
-                title: 'Arm control token',
-                subtitle: 'Needed for Arm Up/Down and Retract. Use the AGRIBOT_LOCAL_TOKEN set on the robot. It is stored securely on this phone.',
-              ),
-              const SizedBox(height: 8),
-              AgriTextField(
-                label: 'Token',
-                controller: _token,
-                obscure: !_show,
-                hint: 'From /etc/agribot.env on the Pi',
-                suffix: IconButton(
-                  tooltip: _show ? 'Hide token' : 'Show token',
-                  icon: Icon(_show ? Icons.visibility_off : Icons.visibility, color: AgriColors.textMuted),
-                  onPressed: () => setState(() => _show = !_show),
-                ),
-              ),
-              const SizedBox(height: 12),
-              PrimaryButton(label: 'Save token', icon: Icons.key, onPressed: () => Navigator.pop(context, _token.text.trim())),
-              if (widget.initial.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, ''),
-                  child: const Text('Remove token', style: TextStyle(fontWeight: FontWeight.w800, color: AgriColors.error)),
-                ),
-              ],
-            ]),
-          ),
-        ),
-      );
 }
 
 /// Operator check-list before an arm action. The action button stays disabled

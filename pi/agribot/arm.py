@@ -242,7 +242,7 @@ class Arm:
                        "2": {"stop": self.cfg.arm_servo2_stop, "dir": self.cfg.arm_servo2_dir}},
             "jogLimits": {"maxMs": self.cfg.arm_jog_max_ms, "maxSpeed": self.cfg.arm_jog_max_speed},
             "controls": {
-                "appControl": self.cfg.arm_app_control,
+                "appControl": True,  # always on (kept for older app builds)
                 "nudgeAllowed": self.mode in ("manual", "auto") and self.available,
                 "nudge": {"speed": self.cfg.arm_nudge_speed, "ms": self.cfg.arm_nudge_ms},
                 "up": {"elbow(servo1)": self.cfg.arm_up_elbow_dir, "wrist(servo2)": self.cfg.arm_up_wrist_dir},

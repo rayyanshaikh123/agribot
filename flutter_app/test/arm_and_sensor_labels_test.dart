@@ -29,7 +29,7 @@ Map<String, dynamic> arm({
 void main() {
   group('ArmPanelState', () {
     test('no arm support or no robot: everything disabled', () {
-      final s = ArmPanelState.from(null, hasToken: true);
+      final s = ArmPanelState.from(null);
       expect(s.anyEnabled, isFalse);
       expect(s.message, contains('not available'));
     });
@@ -41,24 +41,20 @@ void main() {
         ('motion disabled', 'disabled'),
         ('config error', 'settings error'),
       ]) {
-        final s = ArmPanelState.from(arm(status: status), hasToken: true);
+        final s = ArmPanelState.from(arm(status: status));
         expect(s.anyEnabled, isFalse, reason: status);
         expect(s.message, contains(text), reason: status);
       }
     });
 
-    test('busy arm, app control off, or missing token disable everything', () {
-      expect(ArmPanelState.from(arm(operation: 'nudge'), hasToken: true).anyEnabled, isFalse);
-      final off = ArmPanelState.from(arm(appControl: false), hasToken: true);
-      expect(off.anyEnabled, isFalse);
-      expect(off.message, contains('App arm control is off'));
-      final noToken = ArmPanelState.from(arm(), hasToken: false);
-      expect(noToken.anyEnabled, isFalse);
-      expect(noToken.needsToken, isTrue);
+    test('only a busy arm disables the buttons: no token or app-control gate', () {
+      expect(ArmPanelState.from(arm(operation: 'nudge')).anyEnabled, isFalse);
+      final noFlag = ArmPanelState.from(arm(appControl: false));
+      expect(noFlag.canNudge, isTrue);
     });
 
     test('manual uncommissioned arm: nudge only, labelled as such', () {
-      final s = ArmPanelState.from(arm(), hasToken: true);
+      final s = ArmPanelState.from(arm());
       expect(s.canNudge, isTrue);
       expect(s.canRetract, isFalse);
       expect(s.message, contains('not commissioned'));
@@ -66,20 +62,20 @@ void main() {
     });
 
     test('arm panel never reports or depends on a wheel lock', () {
-      final s = ArmPanelState.from({...arm(), 'probe': 'partial'}, hasToken: true);
+      final s = ArmPanelState.from({...arm(), 'probe': 'partial'});
       expect(s.canNudge, isTrue);
       expect(s.message, isNot(contains('Wheels locked')));
     });
 
     test('Retract only when the robot offers it', () {
-      expect(ArmPanelState.from(arm(commissioned: true), hasToken: true).canRetract, isFalse);
-      final ready = ArmPanelState.from(arm(commissioned: true, retractAllowed: true), hasToken: true);
+      expect(ArmPanelState.from(arm(commissioned: true)).canRetract, isFalse);
+      final ready = ArmPanelState.from(arm(commissioned: true, retractAllowed: true));
       expect(ready.canRetract, isTrue);
       expect(ready.message, contains('Hold to move'));
     });
 
     test('last error is shown but does not grant anything', () {
-      final s = ArmPanelState.from(arm(nudgeAllowed: false), hasToken: true, error: 'stop was just requested');
+      final s = ArmPanelState.from(arm(nudgeAllowed: false), error: 'stop was just requested');
       expect(s.message, 'stop was just requested');
       expect(s.tone, PillTone.bad);
       expect(s.canNudge, isFalse);

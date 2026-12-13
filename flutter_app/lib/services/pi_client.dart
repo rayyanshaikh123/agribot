@@ -47,21 +47,16 @@ class PiClient {
   /// Arm state (mode, controls.appControl, controls.nudgeAllowed, ...). Throws on Pis without arm support.
   Future<Map<String, dynamic>> arm() async => _data(await _http.get(Uri.parse('$base/arm')).timeout(const Duration(seconds: 3)));
 
-  /// One short, capped Arm Up / Arm Down move (elbow + wrist together). [token] = AGRIBOT_LOCAL_TOKEN on the Pi.
+  /// One short, capped arm move. No token: the arm is open to the app like driving.
   /// [joint] 'elbow' or 'wrist' moves only that servo; null moves both together.
-  Future<Map<String, dynamic>> armNudge(String direction, String token, {String? joint}) async => _data(await _http
-      .post(Uri.parse('$base/arm/nudge'),
-          headers: {'Content-Type': 'application/json', 'X-AgriBot-Token': token},
-          body: jsonEncode({'direction': direction, 'joint': ?joint}))
-      .timeout(const Duration(seconds: 3)));
+  Future<Map<String, dynamic>> armNudge(String direction, {String? joint}) =>
+      _post('/arm/nudge', {'direction': direction, 'joint': ?joint}, timeout: const Duration(seconds: 3));
 
   /// Starts the robot's commissioned retract sequence (202 Accepted; poll [arm]).
   /// The Pi only offers it (controls.retractAllowed) for a commissioned, homed arm.
-  Future<Map<String, dynamic>> armRetract(String token) async => _data(await _http
-      .post(Uri.parse('$base/arm/retract'), headers: {'Content-Type': 'application/json', 'X-AgriBot-Token': token}, body: jsonEncode({}))
-      .timeout(const Duration(seconds: 4)));
+  Future<Map<String, dynamic>> armRetract() => _post('/arm/retract', {}, timeout: const Duration(seconds: 4));
 
-  /// Stops both arm servos. Always allowed, no token needed.
+  /// Stops both arm servos.
   Future<Map<String, dynamic>> armStop() => _post('/arm/stop', {});
 
   Future<Map<String, dynamic>> driveState() async => _data(await _http.get(Uri.parse('$base/drive')).timeout(const Duration(seconds: 3)));
@@ -69,9 +64,9 @@ class PiClient {
   /// Live readings straight from the Pi: {sensors: {...}, sources: {...}}.
   Future<Map<String, dynamic>> sensors() async => _data(await _http.get(Uri.parse('$base/sensors')).timeout(const Duration(seconds: 5)));
 
-  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async => _data(await _http
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, {Duration timeout = const Duration(seconds: 2)}) async => _data(await _http
       .post(Uri.parse('$base$path'), headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
-      .timeout(const Duration(seconds: 2)));
+      .timeout(timeout));
 
   Map<String, dynamic> _data(http.Response res) {
     if (res.statusCode < 200 || res.statusCode > 299) throw PiException(res.statusCode, _message(res) ?? 'HTTP ${res.statusCode}');

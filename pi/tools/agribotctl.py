@@ -23,7 +23,7 @@ Motion (needs ARM_MODE=manual or auto; read docs/COMMISSIONING.md first):
   python3 tools/agribotctl.py measure            # ARM_MODE=auto: insert, settle, sample, retract
   python3 tools/agribotctl.py watch              # follow the arm workflow until it ends
 
-Options: --url http://127.0.0.1:8000   --token TOKEN (or env AGRIBOT_LOCAL_TOKEN for remote use)
+Options: --url http://127.0.0.1:8000
 """
 
 import argparse
@@ -78,7 +78,6 @@ def watch(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default=os.getenv("AGRIBOT_URL", "http://127.0.0.1:8000"))
-    parser.add_argument("--token", default=os.getenv("AGRIBOT_LOCAL_TOKEN", ""))
     parser.add_argument("command")
     parser.add_argument("params", nargs="*")
     args = parser.parse_args()

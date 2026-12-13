@@ -10,26 +10,24 @@ class ArmPanelState {
     required this.tone,
     this.canNudge = false,
     this.canRetract = false,
-    this.needsToken = false,
   });
 
   /// One short line explaining the current state (shown under the buttons).
   final String message;
   final PillTone tone;
-  final bool canNudge, canRetract, needsToken;
+  final bool canNudge, canRetract;
 
   bool get anyEnabled => canNudge || canRetract;
 
-  factory ArmPanelState.from(Map<String, dynamic>? arm, {required bool hasToken, String? error}) {
+  factory ArmPanelState.from(Map<String, dynamic>? arm, {String? error}) {
     if (arm == null) return const ArmPanelState(message: 'Arm not available on this robot', tone: PillTone.muted);
 
     final controls = (arm['controls'] as Map?) ?? const {};
     final status = (arm['status'] as String?) ?? '';
     final operation = arm['operation'] as String?;
-    final appControl = controls['appControl'] == true;
 
     ArmPanelState off(String message, PillTone tone) =>
-        ArmPanelState(message: message, tone: tone, needsToken: !hasToken && appControl);
+        ArmPanelState(message: message, tone: tone);
 
     switch (status) {
       case 'esp32 disabled':
@@ -42,8 +40,6 @@ class ArmPanelState {
         return off('Arm settings error on the robot', PillTone.bad);
     }
     if (operation != null) return off('Arm busy: ${operation.replaceAll('_', ' ')}', PillTone.warn);
-    if (!appControl) return off('App arm control is off on the robot', PillTone.muted);
-    if (!hasToken) return off('Add the arm token to use these controls', PillTone.muted);
 
     final canNudge = controls['nudgeAllowed'] == true;
     final canRetract = controls['retractAllowed'] == true;

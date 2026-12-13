@@ -154,22 +154,8 @@ class HttpApiTests(unittest.TestCase):
         finally:
             self.bot.arm.probe = "unknown"
 
-    def test_remote_arm_motion_needs_token(self):
-        handler_cls = agribot_service.make_handler(self.bot)
-        handler = handler_cls.__new__(handler_cls)
-        handler.client_address = ("192.168.1.50", 5555)
-        handler.headers = {}
-        with self.assertRaises(agribot_service.Forbidden):
-            handler._authorize_motion()
-        bot2 = build_bot({"AGRIBOT_LOCAL_TOKEN": "s3cret"})
-        handler_cls = agribot_service.make_handler(bot2)
-        handler = handler_cls.__new__(handler_cls)
-        handler.client_address = ("192.168.1.50", 5555)
-        handler.headers = {"X-AgriBot-Token": "wrong"}
-        with self.assertRaises(agribot_service.Forbidden):
-            handler._authorize_motion()
-        handler.headers = {"X-AgriBot-Token": "s3cret"}
-        handler._authorize_motion()
+    def test_no_token_gate_for_arm_motion(self):
+        self.assertFalse(hasattr(agribot_service.make_handler(self.bot), "_authorize_motion"))
 
     def test_unknown_endpoint_and_camera_errors(self):
         self.assertEqual(self.json_call("GET", "/nope")[0], 404)
