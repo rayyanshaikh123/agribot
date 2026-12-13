@@ -30,7 +30,7 @@
 #include <ESP32Servo.h>
 #include <Preferences.h>
 
-static const char *FIRMWARE = "agribot-esp32/1.4";
+static const char *FIRMWARE = "agribot-esp32/1.5";
 static const int PROTOCOL = 3;  // bump on incompatible protocol changes
 
 // ---- Wiring (ESP32 GPIO numbers, unrelated to the Pi's GPIO numbers) --------
@@ -56,7 +56,7 @@ static const int SERVO_MIN_US = 544;
 static const int SERVO_MAX_US = 2400;
 
 // ---- Motion safety limits ---------------------------------------------------
-static const int MAX_DELTA = 30;              // servo value offset at 100% speed
+static const int MAX_DELTA = 80;              // servo value offset at 100% speed (30 was too weak to lift the elbow)
 static const uint32_t MAX_MOVE_MS = 3000;     // hard cap for a single move
 static const int JOG_MAX_SPEED = 40;          // % allowed before homing/limits
 static const uint32_t JOG_MAX_MS = 400;       // ms allowed before homing/limits
