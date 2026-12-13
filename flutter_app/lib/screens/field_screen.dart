@@ -551,6 +551,7 @@ class _TrendCardState extends State<TrendCard> {
   HistoryRange _range = HistoryRange.day;
   String _metric = 'ph';
   List<HistoryPoint> _points = [];
+  final Map<HistoryRange, List<HistoryPoint>> _lastGood = {}; // per range, kept when a fetch fails
   bool _loading = true;
   DateTime? _lastFetch;
   DateTime? _seenUpdate;
@@ -569,13 +570,18 @@ class _TrendCardState extends State<TrendCard> {
     final range = _range;
     _lastFetch = DateTime.now();
     if (showSpinner) setState(() => _loading = true);
-    List<HistoryPoint> points = [];
+    List<HistoryPoint>? points;
     try {
       points = await context.read<RobotController>().history(range);
-    } catch (_) {}
+    } catch (_) {
+      // A failed fetch (network blip, robot reconnecting, backend waking up) must not
+      // blank the chart: keep what is shown and try again on the next update.
+      _lastFetch = null;
+    }
     if (!mounted || range != _range) return; // user switched range meanwhile
     setState(() {
-      _points = points;
+      if (points != null) _lastGood[range] = points;
+      _points = _lastGood[range] ?? const [];
       _loading = false;
     });
   }
