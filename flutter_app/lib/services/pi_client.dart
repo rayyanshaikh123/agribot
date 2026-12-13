@@ -52,7 +52,7 @@ class PiClient {
   Future<Map<String, dynamic>> armNudge(String direction, String token, {String? joint}) async => _data(await _http
       .post(Uri.parse('$base/arm/nudge'),
           headers: {'Content-Type': 'application/json', 'X-AgriBot-Token': token},
-          body: jsonEncode({'direction': direction, if (joint != null) 'joint': joint}))
+          body: jsonEncode({'direction': direction, 'joint': ?joint}))
       .timeout(const Duration(seconds: 3)));
 
   /// Starts the robot's commissioned retract sequence (202 Accepted; poll [arm]).
