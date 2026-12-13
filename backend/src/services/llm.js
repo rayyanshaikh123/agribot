@@ -1,18 +1,20 @@
 // Provider-agnostic chat client. Gemini, Groq and Ollama all speak the OpenAI
 // chat-completions protocol, so one client covers every free option.
+const { createDeadline, throwIfAborted, withSignal } = require('./assistant-deadline');
+
 const PROVIDERS = {
   gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyEnv: 'GEMINI_API_KEY' },
   groq: { baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY' },
   ollama: { baseUrl: 'http://127.0.0.1:11434/v1', keyEnv: null }, // fully local, no key
 };
 
-// The models to try, in order, as provider:model. Gemini answers first; Groq's gpt-oss models
-// take over when it is rate-limited or failing (free-tier limits are per model, so each one adds
+// The models to try, in order, as provider:model. Groq's gpt-oss models answer first;
+// Gemini is a backup (free-tier limits are per model, so each one adds
 // headroom). A provider without a key is skipped. Override with LLM_MODELS, e.g.
 // LLM_MODELS=groq:openai/gpt-oss-120b or LLM_MODELS=ollama:qwen2.5:7b.
 // gemini-3.5-flash: in December 2026 the Gemini free tier allows 5 requests a minute, and the
 // newer 3.8 Flash answered "high demand" (503) far more often; 2.5 Flash is closed to new keys.
-const DEFAULT_MODELS = 'gemini:gemini-3.5-flash,groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b';
+const DEFAULT_MODELS = 'groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini:gemini-3.5-flash';
 // How long to skip a model after it fails: a per-minute rate limit clears within a minute; an
 // overloaded or stuck model ("high demand", 5xx, timeouts) usually stays that way for a while.
 const PAUSE_AFTER_RATE_LIMIT_MS = 60 * 1000;
@@ -95,44 +97,59 @@ function wroteToolCallsElsewhere(messages) {
   return messages.some((m) => m.tool_calls?.some((call) => call.via && call.via !== 'gemini'));
 }
 
-async function request(c, body, timeoutMs) {
+async function request(c, body, timeoutMs, signal) {
+  throwIfAborted(signal);
   const headers = { 'Content-Type': 'application/json' };
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`;
   // Reasoning models think before answering; keep it brief to save time and free-tier tokens.
   const extra = c.provider === 'gemini' || c.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
-  let response;
+  const attempt = createDeadline({
+    timeoutMs,
+    signal,
+    reason: new LlmError(`AI service timed out after ${timeoutMs / 1000} s.`, 504, 'timeout'),
+  });
   try {
-    response = await fetch(`${c.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ ...body, ...extra, messages: messagesFor(c.provider, body.messages), model: c.model }),
-      signal: AbortSignal.timeout(timeoutMs),
+    return await withSignal(attempt.signal, async () => {
+      const response = await fetch(`${c.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ...body, ...extra, messages: messagesFor(c.provider, body.messages), model: c.model }),
+        signal: attempt.signal,
+      });
+      throwIfAborted(attempt.signal);
+      // The same attempt budget covers streaming the body, not just headers.
+      const text = await response.text();
+      throwIfAborted(attempt.signal);
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {}
+      if (!response.ok) {
+        const error = (Array.isArray(json) ? json[0] : json)?.error; // Gemini sometimes wraps errors in a list
+        const detail = error?.message || text.slice(0, 200);
+        throw new LlmError(`AI service error (HTTP ${response.status}): ${detail}`, response.status, typeof error?.code === 'string' ? error.code : null);
+      }
+      const message = json?.choices?.[0]?.message;
+      // An empty answer (Gemini's MALFORMED_FUNCTION_CALL, for one) is the model failing, not the farmer.
+      if (!message || (!message.content?.trim() && !message.tool_calls?.length)) {
+        throw new LlmError(`AI service returned no answer (${json?.choices?.[0]?.finish_reason ?? 'no message'}).`, 502);
+      }
+      if (message.tool_calls) message.tool_calls = message.tool_calls.map((call) => ({ ...call, via: c.provider }));
+      return { message, usage: json.usage ?? null, model: c.model, provider: c.provider };
     });
   } catch (error) {
-    if (error.name === 'TimeoutError') throw new LlmError(`AI service timed out after ${timeoutMs / 1000} s.`, 504, 'timeout');
+    throwIfAborted(signal);
+    throwIfAborted(attempt.signal);
+    if (error instanceof LlmError) throw error;
     throw new LlmError(`AI service unreachable: ${error.cause?.code || error.message}`, 503);
+  } finally {
+    attempt.dispose();
   }
-  const text = await response.text();
-  let json = null;
-  try {
-    json = JSON.parse(text);
-  } catch {}
-  if (!response.ok) {
-    const error = (Array.isArray(json) ? json[0] : json)?.error; // Gemini sometimes wraps errors in a list
-    const detail = error?.message || text.slice(0, 200);
-    throw new LlmError(`AI service error (HTTP ${response.status}): ${detail}`, response.status, typeof error?.code === 'string' ? error.code : null);
-  }
-  const message = json?.choices?.[0]?.message;
-  // An empty answer (Gemini's MALFORMED_FUNCTION_CALL, for one) is the model failing, not the farmer.
-  if (!message || (!message.content?.trim() && !message.tool_calls?.length)) {
-    throw new LlmError(`AI service returned no answer (${json?.choices?.[0]?.finish_reason ?? 'no message'}).`, 502);
-  }
-  if (message.tool_calls) message.tool_calls = message.tool_calls.map((call) => ({ ...call, via: c.provider }));
-  return { message, usage: json.usage ?? null, model: c.model, provider: c.provider };
 }
 
 // One chat-completions call. Moves down the model list while tryNextModel() says so.
-async function chat({ messages, tools, temperature = 0.3, maxTokens = 1500 }) {
+async function chat({ messages, tools, temperature = 0.3, maxTokens = 1500, signal }) {
+  throwIfAborted(signal);
   const entries = config();
   let models = entries.filter(usable);
   if (!models.length) throw new LlmError(notConfigured(entries), 503);
@@ -142,9 +159,12 @@ async function chat({ messages, tools, temperature = 0.3, maxTokens = 1500 }) {
   if (awake.length) models = awake; // all paused: try them anyway rather than give up
   const body = { messages, temperature, max_tokens: maxTokens, ...(tools?.length ? { tools, tool_choice: 'auto' } : {}) };
   for (const [i, c] of models.entries()) {
+    throwIfAborted(signal);
     try {
-      return await request(c, body, i === models.length - 1 ? timeouts.last : timeouts.next);
+      return await request(c, body, i === models.length - 1 ? timeouts.last : timeouts.next, signal);
     } catch (error) {
+      // An overall deadline/disconnect must never pause models or trigger fallback.
+      throwIfAborted(signal);
       if (error.status === 429) pausedUntil.set(label(c), Date.now() + PAUSE_AFTER_RATE_LIMIT_MS);
       else if (error.status >= 500) pausedUntil.set(label(c), Date.now() + PAUSE_AFTER_OVERLOAD_MS);
       if (!tryNextModel(error) || i === models.length - 1) throw error;

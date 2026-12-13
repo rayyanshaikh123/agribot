@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
 import 'package:ultralytics_yolo/ultralytics_yolo.dart';
@@ -12,8 +12,19 @@ import '../models/robot.dart';
 import 'api_client.dart';
 import 'severity.dart';
 
-/// The Lens model bundled with the app (ai/scripts/export_tflite.py writes it).
+/// Platform-specific exports of the same trained Lens model.
 const kLensModel = 'assets/models/agribot.tflite';
+const kLensCoreMlModel = 'assets/models/agribot.mlpackage.zip';
+
+String lensModelForPlatform(TargetPlatform platform) =>
+    platform == TargetPlatform.iOS ? kLensCoreMlModel : kLensModel;
+String get lensModelPath => lensModelForPlatform(defaultTargetPlatform);
+
+/// Check the manifest rather than reading a potentially large model into memory.
+Future<bool> lensModelBundled({AssetBundle? bundle, String? modelPath}) async {
+  final manifest = await AssetManifest.loadFromAssetBundle(bundle ?? rootBundle);
+  return manifest.listAssets().contains(modelPath ?? lensModelPath);
+}
 const kLensConfidence = 0.35;
 
 /// Phones run the model on-device (offline); the web app sends the photo to the backend.
@@ -50,8 +61,15 @@ class LeafAnalyzer {
   Future<YOLO> _model() async {
     final existing = _yolo;
     if (existing != null) return existing;
-    final yolo = YOLO(modelPath: kLensModel, task: YOLOTask.detect);
-    if (!await yolo.loadModel()) throw Exception('The Lens model could not be loaded.');
+    if (!await lensModelBundled()) {
+      throw Exception('The disease model is not included in this app build. Ask the app provider to add it.');
+    }
+    final yolo = YOLO(modelPath: lensModelPath, task: YOLOTask.detect);
+    try {
+      if (!await yolo.loadModel()) throw StateError('Model load failed');
+    } catch (_) {
+      throw Exception('The disease model could not be loaded on this device.');
+    }
     return _yolo = yolo;
   }
 

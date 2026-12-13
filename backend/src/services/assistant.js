@@ -5,6 +5,7 @@ const RobotData = require('../models/RobotData');
 const { TREATMENTS, treatmentPlan } = require('../data/treatments');
 const { buildForecast, farmData, resolveLocation } = require('./farm');
 const { visibleTo } = require('./detections');
+const { throwIfAborted, withSignal } = require('./assistant-deadline');
 
 const LANGUAGES = { en: 'English', hi: 'Hindi (Devanagari script)', mr: 'Marathi (Devanagari script)' };
 const MAX_STEPS = 4;
@@ -70,7 +71,8 @@ function compactTreatment(plan) {
   };
 }
 
-async function runTool(toolbox, call) {
+async function runTool(toolbox, call, signal) {
+  throwIfAborted(signal);
   const name = call.function?.name;
   const run = toolbox[name];
   if (!run) return { error: `Unknown tool ${name}.` };
@@ -81,8 +83,9 @@ async function runTool(toolbox, call) {
     return { error: 'Arguments were not valid JSON.' };
   }
   try {
-    return await run(args ?? {});
+    return await withSignal(signal, () => run(args ?? {}, { signal }));
   } catch (error) {
+    throwIfAborted(signal);
     return { error: error.message };
   }
 }
@@ -99,21 +102,21 @@ function plainReply(text) {
 }
 
 // The agent loop. `chat` is llm.chat (or a fake in tests); `toolbox` maps tool names to functions.
-async function runAgent({ messages, lang = 'en', scan = null, toolbox, chat, today = new Date().toISOString().slice(0, 10) }) {
+async function runAgent({ messages, lang = 'en', scan = null, toolbox, chat, signal, today = new Date().toISOString().slice(0, 10) }) {
   const convo = [{ role: 'system', content: systemPrompt({ lang, scan, today }) }, ...messages];
   const used = [];
   for (let step = 0; step < MAX_STEPS; step += 1) {
-    const { message, model } = await chat({ messages: convo, tools: TOOL_SPECS });
+    const { message, model } = await withSignal(signal, () => chat({ messages: convo, tools: TOOL_SPECS, ...(signal ? { signal } : {}) }));
     const calls = message.tool_calls ?? [];
     if (!calls.length) return { reply: plainReply(message.content), tools: used, model };
     convo.push({ role: 'assistant', content: message.content ?? null, tool_calls: calls });
     for (const call of calls) {
       used.push(call.function?.name);
-      convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(await runTool(toolbox, call)) });
+      convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(await runTool(toolbox, call, signal)) });
     }
   }
   // Out of tool steps: answer with what has been gathered.
-  const { message, model } = await chat({ messages: convo });
+  const { message, model } = await withSignal(signal, () => chat({ messages: convo, ...(signal ? { signal } : {}) }));
   return { reply: plainReply(message.content), tools: used, model };
 }
 
@@ -152,7 +155,17 @@ function createToolbox(user) {
       const latest = await RobotData.findOne().sort({ createdAt: -1 }).lean();
       if (!latest) return { readings: null, note: 'The robot has not reported any readings.' };
       const ageHours = (Date.now() - latest.createdAt) / 3600e3;
-      return { ...latest.sensors, updated: latest.createdAt, ...(ageHours > 6 ? { note: `These readings are ${Math.round(ageHours)} hours old.` } : {}) };
+      const simulated = /\bdemo\b|\bsimulated\b/i.test(latest.robot?.status ?? '');
+      const notes = [
+        ...(simulated ? ['These are simulated demo readings, not physical measurements. Tell the farmer they are sample values.'] : []),
+        ...(ageHours > 6 ? [`These readings are ${Math.round(ageHours)} hours old.`] : []),
+      ];
+      return {
+        ...latest.sensors,
+        updated: latest.createdAt,
+        source: simulated ? 'simulated' : 'robot',
+        ...(notes.length ? { note: notes.join(' ') } : {}),
+      };
     },
   };
 }

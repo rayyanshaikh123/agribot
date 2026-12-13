@@ -118,3 +118,40 @@ jobs:
       - name: Pi unit tests
         working-directory: pi
         run: python -m unittest discover -s tests -v
+
+  demo-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s tools/tests -v
+      - run: python -m unittest discover -s ai/tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --omit=optional
+        working-directory: backend
+      - name: Start isolated MongoDB replica set for transaction tests
+        run: |
+          docker run --detach --name agribot-demo-mongo --publish 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for attempt in {1..30}; do
+            if docker exec agribot-demo-mongo mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec agribot-demo-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          for attempt in {1..30}; do
+            if docker exec agribot-demo-mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Verify real transaction rollback and seed isolation
+        working-directory: backend
+        env:
+          DEMO_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/agribot_demo_ci?replicaSet=rs0
+        run: node --test test/demo-seed.integration.test.js
+      - name: Stop test database
+        if: always()
+        run: docker rm --force agribot-demo-mongo || true

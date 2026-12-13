@@ -93,6 +93,8 @@ def load_env_file(path):
 
 def env_file_candidates():
     explicit = os.getenv("AGRIBOT_ENV_FILE")
+    if explicit == "-":  # Explicit environment-only mode; do not read any file.
+        return []
     return [Path(explicit)] if explicit else [Path("/etc/agribot.env"), PI_ROOT / "agribot.env"]
 
 

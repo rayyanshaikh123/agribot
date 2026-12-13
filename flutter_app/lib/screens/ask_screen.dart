@@ -61,7 +61,12 @@ class _AskScreenState extends State<AskScreen> {
     setState(() => _listening = true);
     final error = await _voice.listen(
       lang,
-      onWords: (words) => _input.text = words,
+      onWords: (words) { if (mounted) _input.text = words; },
+      onEnd: (message) {
+        if (!mounted) return;
+        setState(() => _listening = false);
+        if (message != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      },
       onDone: (words) {
         if (!mounted) return;
         setState(() => _listening = false);

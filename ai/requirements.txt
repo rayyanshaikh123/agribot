@@ -11,8 +11,8 @@
 #   source venv/bin/activate
 #   pip install -r requirements.txt
 
-# Core inference engine — includes YOLO v5-v12 and the 'ultralytics' CLI
-ultralytics>=8.3.0
+# Core inference engine; mobile YOLO26 export support used by ultralytics_yolo 0.6.16.
+ultralytics>=8.4.142
 
 # Computer vision utilities
 opencv-python>=4.9.0

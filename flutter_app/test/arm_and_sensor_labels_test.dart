@@ -110,6 +110,24 @@ void main() {
       expect(sensorNotice(const {}), isNull);
     });
 
+    test('seeded readings stay simulated even with a later real heartbeat', () {
+      const live = {'dht22': 'ok', 'rainfall': 'ok', 'ph': 'ok'};
+      final status = dashboardSensorStatus('demo: simulated seed readings', live);
+      expect(metricBadges(status).values.every((value) => value == 'Simulated'), isTrue);
+      expect(readingsAreSample('demo: simulated seed readings', const {}), isTrue);
+      expect(readingsAreSample('online', live), isFalse);
+    });
+
+    test('climate demo marks only climate and keeps calibrated pH', () {
+      final status = dashboardSensorStatus('online (demo: simulated temperature/humidity)',
+          {'dht22': 'ok', 'rainfall': 'ok', 'ph': 'ok'});
+      final badges = metricBadges(status);
+      expect(badges['temperature'], 'Simulated');
+      expect(badges['humidity'], 'Simulated');
+      expect(badges['ph'], isNull);
+      expect(readingsAreSample('online (demo: simulated temperature/humidity)', const {}), isTrue);
+    });
+
     test('malformed status is ignored', () {
       expect(parseSensorStatus(null), isEmpty);
       expect(parseSensorStatus('x'), isEmpty);

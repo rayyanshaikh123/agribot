@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const robotDataSchema = new mongoose.Schema(
   {
+    demoDatasetId: { type: String, default: null, index: true },
     sensors: {
       // Optional: no soil-moisture sensor is installed for now.
       soilMoisture: {

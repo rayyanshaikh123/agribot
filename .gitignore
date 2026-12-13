@@ -37,6 +37,9 @@ __pycache__/
 *.pt
 *.onnx
 *.tflite
+*.mlpackage/
+*.mlpackage.zip
+.demo/
 ai/dataset/
 ai/runs/
 ai/model.env

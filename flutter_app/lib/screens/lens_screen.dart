@@ -42,6 +42,7 @@ class _LensScreenState extends State<LensScreen> {
   bool _busy = false;
   bool _torch = false;
   bool? _cameraAllowed;
+  bool? _modelBundled;
   ({String label, double confidence})? _live;
   DateTime _liveAt = DateTime(0);
 
@@ -60,6 +61,15 @@ class _LensScreenState extends State<LensScreen> {
 
   Future<void> _ensureCamera() async {
     if (!lensOnDevice || _cameraAllowed == true) return;
+    bool modelBundled;
+    try {
+      modelBundled = await lensModelBundled();
+    } catch (_) {
+      modelBundled = false;
+    }
+    if (!mounted) return;
+    setState(() => _modelBundled = modelBundled);
+    if (!modelBundled) return;
     final status = await Permission.camera.request();
     if (mounted) setState(() => _cameraAllowed = status.isGranted);
   }
@@ -109,11 +119,17 @@ class _LensScreenState extends State<LensScreen> {
   Widget _liveView(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final live = _live;
+    if (_modelBundled == false) {
+      return const SafeArea(child: Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('The disease model is not included in this app build. Ask the app provider to add it.', textAlign: TextAlign.center),
+      )));
+    }
     return ColoredBox(
       color: Colors.black,
       child: Stack(fit: StackFit.expand, children: [
         if (widget.active && _cameraAllowed == true)
-          YOLOView(modelPath: kLensModel, task: YOLOTask.detect, controller: _camera, confidenceThreshold: kLensConfidence, onResult: _onResults)
+          YOLOView(modelPath: lensModelPath, task: YOLOTask.detect, controller: _camera, confidenceThreshold: kLensConfidence, onResult: _onResults)
         else if (_cameraAllowed == false)
           _CameraDenied(onRetry: () => openAppSettings()),
         Positioned(

@@ -42,9 +42,11 @@ class FieldScreen extends StatelessWidget {
     final farmState = context.watch<FarmController>();
     final farm = farmState.farm;
     final forecast = farmState.forecast;
-    final sensorStatus = robot.presence?.sensorStatus ?? const <String, String>{};
-    final sampleReadings = (robot.presence?.demoMode ?? false) ||
-        sensorStatus.values.any((status) => const ['simulated', 'placeholder', 'uncalibrated'].contains(status));
+    final presenceStatus = robot.presence?.sensorStatus ?? const <String, String>{};
+    final demoMode = robot.presence?.demoMode ?? false;
+    final dashboardStatus = robot.dashboard?.status;
+    final sensorStatus = dashboardSensorStatus(dashboardStatus, presenceStatus, demoMode: demoMode);
+    final sampleReadings = readingsAreSample(dashboardStatus, presenceStatus, demoMode: demoMode);
     final top = MediaQuery.paddingOf(context).top;
     final firstName = (context.select<AuthController, String?>((a) => a.user?.name) ?? 'Farmer').split(' ').first;
     final now = DateTime.now();
@@ -133,7 +135,7 @@ class FieldScreen extends StatelessWidget {
         if (robot.dashboard != null) ...[
           const SizedBox(height: 28),
           _Pad(child: SectionHeader('Robot sensors', note: 'Updated ${timeAgo(robot.dashboard!.lastUpdated)}')),
-          _Pad(child: _Readings(data: robot.dashboard!, status: sensorStatus)),
+          _Pad(child: _Readings(data: robot.dashboard!, status: sensorStatus, seeded: seededReadings(dashboardStatus))),
           const SizedBox(height: 12),
           const _Pad(child: TrendCard(selectable: true)),
         ],
@@ -494,15 +496,16 @@ class _FieldMapPreview extends StatelessWidget {
 }
 
 class _Readings extends StatelessWidget {
-  const _Readings({required this.data, required this.status});
+  const _Readings({required this.data, required this.status, required this.seeded});
   final DashboardData data;
   final Map<String, String> status;
+  final bool seeded;
 
   @override
   Widget build(BuildContext context) {
     final s = data.sensors;
     final badges = metricBadges(status);
-    final notice = sensorNotice(status);
+    final notice = seeded ? 'Sample data: all robot sensor readings are simulated, not measured.' : sensorNotice(status);
     Widget reading(String value, String unit, String label, String key) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text.rich(TextSpan(children: [
             TextSpan(text: value, style: AgriText.number.copyWith(fontSize: 34)),

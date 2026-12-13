@@ -4,6 +4,7 @@ import 'package:agribot/core/theme.dart';
 import 'package:agribot/models/assistant.dart';
 import 'package:agribot/models/farm.dart';
 import 'package:agribot/models/leaf.dart';
+import 'package:agribot/models/robot.dart';
 import 'package:agribot/screens/ask_screen.dart';
 import 'package:agribot/screens/field_screen.dart';
 import 'package:agribot/screens/leaf_result_sheet.dart';
@@ -22,10 +23,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:provider/provider.dart';
 
-Widget harness(AuthController auth, Widget child, {FarmController? farm, AssistantController? assistant}) => MultiProvider(
+Widget harness(AuthController auth, Widget child, {FarmController? farm, AssistantController? assistant, RobotController? robot}) => MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: auth),
-        ChangeNotifierProvider(create: (_) => RobotController(auth)),
+        ChangeNotifierProvider.value(value: robot ?? RobotController(auth)),
         ChangeNotifierProvider.value(value: farm ?? FarmController(auth)),
         ChangeNotifierProvider.value(value: assistant ?? AssistantController(auth)),
         Provider(create: (_) => LeafAnalyzer(auth.api)),
@@ -147,6 +148,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('seeded readings are labelled and do not generate advice before a heartbeat', (tester) async {
+    phoneSize(tester);
+    final auth = AuthController();
+    final robot = _SensorRobot(auth)..dashboard = DashboardData(
+      sensors: SensorData(temperature: 42, humidity: 80, rainfall: 70, ph: 4.5),
+      status: 'demo: simulated seed readings', lastUpdated: DateTime.now(), latitude: 20, longitude: 73,
+    );
+    await tester.pumpWidget(harness(auth, const FieldScreen(), robot: robot));
+    await tester.pump();
+    expect(find.text('Heat stress risk'), findsNothing);
+    expect(find.text('Soil is acidic'), findsNothing);
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Sample data: all robot sensor readings are simulated, not measured.'), 300, scrollable: scrollable);
+    expect(find.text('Sample data: all robot sensor readings are simulated, not measured.'), findsOneWidget);
+    expect(find.text('Simulated'), findsNWidgets(4));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Field verdict while loading and after an error', (tester) async {
     phoneSize(tester);
     final auth = AuthController();
@@ -211,4 +230,10 @@ void main() {
     expect(tester.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
   });
+}
+
+class _SensorRobot extends RobotController {
+  _SensorRobot(super.auth);
+  @override
+  Future<List<HistoryPoint>> history(HistoryRange range) async => [];
 }

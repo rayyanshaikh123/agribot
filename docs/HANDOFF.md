@@ -15,9 +15,111 @@ before the project demo. Read sections 1–3 first; section 4 is the work, in or
 
 ---
 
+## Execution update: 13 December 2026
+
+The sections below originally describe the 11 December snapshot. The code-only
+follow-up now addresses these gaps; deployment, private model files, provider
+verification and physical devices remain deferred at the owner's request.
+
+- **Demo seeding:** dedicated database guard (`agribot_demo` by default), all
+  inference/annotation before writes, account-specific `demoDatasetId` tags,
+  transaction-backed replacement, and `--dry-run`. Untagged existing data is kept.
+  MongoDB Atlas or a local replica set is required; there is no standalone fallback.
+- **Assistant:** Groq 120B → Groq 20B → Gemini is the new default. Configured
+  `LLM_MODELS` overrides still win. Simulated readings remain explicitly labeled
+  in the assistant's tool results instead of becoming apparent physical readings.
+  A shared 50-second AI handler budget starts after authentication/rate limiting;
+  it covers farm lookup, tool waits and provider responses. Disconnects cancel
+  model requests. Underlying database/tool reads may finish independently.
+- **Both phone platforms:** Android uses `agribot.tflite`; iOS uses
+  `agribot.mlpackage.zip`. The iOS exporter is `ai/scripts/export_coreml.py`.
+  A TFLite-only iOS build cannot satisfy Lens acceptance. Missing platform assets
+  are reported before starting the detector camera/photo model.
+- **Voice:** guidance matches the phone/browser, recognition uses an advertised
+  same-language locale, and error/no-result/cancel paths reset the microphone UI.
+- **Indoor profile and builds:** `tools/demo.py` provides offline artifact checks,
+  an isolated motion-disabled Pi runner, and guarded real-app build commands.
+  `render.demo.yaml` is a separate demo-service blueprint. No hosted service was
+  changed and no credentials or model weights were committed.
+  `AGRIBOT_DEMO=true` enforces the configured dedicated database before connection
+  and verifies the connected database as well. The indoor runner forwards only
+  essential OS environment values plus its explicit demo configuration; it uses
+  `AGRIBOT_ENV_FILE=-` to disable all system/local Pi environment-file loading.
+
+### Code verification
+
+Verified locally on 13 December before the subsequent hosted-verification and
+signed-build CLI additions:
+
+| Check | Result |
+| --- | --- |
+| Backend | 56 passed; 1 opt-in MongoDB replica-set integration test skipped |
+| Flutter | Analyzer clean; 53 tests passed |
+| Pi | 160 passed; 1 test requiring the absent trained model skipped |
+| Demo tooling / Core ML packaging | 13 / 9 tests passed |
+| Workflow and Render YAML | Parsed successfully |
+
+Docker is not running locally, so the replica-set integration test was not
+executed here. The new CI job configures its own isolated replica set. No live
+provider, model inference, native build, deployment or physical-device result is
+claimed by this verification.
+
+Run these without private credentials or trained models:
+
+```bash
+npm --prefix backend test
+cd flutter_app
+flutter analyze --no-pub
+flutter test --no-pub
+# Back at the repository root:
+python3 -m unittest discover -s tools/tests -v
+python3 -m unittest discover -s ai/tests -v
+```
+
+CI additionally starts an isolated MongoDB replica set and exercises actual
+transaction rollback/reseeding. Without `DEMO_TEST_MONGODB_URI`, that integration
+test is skipped explicitly. Unit tests use fake inference; they do not certify
+model accuracy or native voice support.
+
+### Resume the live demo later
+
+1. Supply the ignored trained artifacts, including the new iOS Core ML archive,
+   and the private AI/hosting/database configuration. Check provider model access
+   before relying on the named Gemini fallback.
+2. Repair/redeploy the existing backend, then configure a separate demo service
+   and database. Do not seed the existing production database.
+3. Copy `backend/demo.env.example` to `backend/.env.demo`; fill it privately.
+   Start with `node --env-file=.env.demo src/server.js` from `backend/`. Sign up a
+   dedicated demo account through the demo app/server.
+4. Install the backend's optional inference dependencies for local seeding and
+   copy `best.onnx`. From `backend/`, prepare with
+   `node --env-file=.env.demo src/tools/seed-demo-farm.js --dry-run`, then run the
+   same command without `--dry-run` after examining the proposed dataset.
+5. Copy `pi/demo.env.example` to `pi/.env.demo`; fill the demo URL and matching
+   robot key. At the repository root run
+   `python3 tools/demo.py run-pi --env pi/.env.demo --dry-run`, then remove
+   `--dry-run`. The isolated state file cannot silently reuse production BLE settings.
+6. Use `python3 tools/demo.py build android --api-url <demo-url>` and its `ios`
+   counterpart after the platform assets and SDKs are installed. The unsigned
+   iOS build still needs signing/installation. Then perform the original demo-day
+   acceptance checks on both phones and the Pi.
+
+The later code-only continuation also adds `tools/demo.py verify-host` for the
+authenticated endpoint checks and optional `--ask` / `--require-robot` evidence.
+Credentials go in the ignored `backend/.env.demo`; they are excluded from reports.
+The iOS build helper now accepts `--codesign` to use the existing Xcode signing
+configuration. These additions received static syntax checks only: execution,
+live testing and device operations were skipped at the owner's latest request.
+
+The indoor runner uses manual scanning (`AUTO_SCAN_INTERVAL_SECONDS=0`) and the
+seed's exact route settings. It deliberately disables drive, gamepad, arm and
+ESP32 operation. No physical commissioning is performed by these commands.
+
+---
+
 ## 1. Where things stand
 
-The demo has three priority objectives. The code for all three is done, tested, and on `main`. What is left is
+The demo has three priority objectives. The 11 December snapshot reported code for all three done, tested, and on `main`. At that point what remained was
 deployment, configuration and demo preparation, not new features.
 
 | Objective | Code | Verified | Left to do |
@@ -152,7 +254,8 @@ These are git-ignored because of size or secrecy. Without them the app builds, b
 |---|---|---|---|
 | `best.pt` | 20 MB | `ai/models/weights/best.pt` | Training checkpoint; source for the exports |
 | `best.onnx` | 38 MB | `ai/models/weights/best.onnx` on the laptop **and the Pi** | The Pi's detector (`MODEL_PATH`), the backend's photo scans |
-| `agribot.tflite` | 19 MB | `flutter_app/assets/models/agribot.tflite` | AgriBot Lens on the phone (on-device) |
+| `agribot.tflite` | 19 MB | `flutter_app/assets/models/agribot.tflite` | Android AgriBot Lens (on-device) |
+| `agribot.mlpackage.zip` | export-dependent | `flutter_app/assets/models/agribot.mlpackage.zip` | iOS AgriBot Lens (Core ML, on-device) |
 | `backend/.env` | – | `backend/.env` | Local backend secrets (copy `.env.example`, ask for the values) |
 | `pi/agribot.env` | – | On the Pi: `/etc/agribot.env` | The Pi service's settings and the robot key |
 
@@ -326,7 +429,7 @@ Optional: put the APK at `website/public/downloads/agribot.apk` to enable the we
 - [ ] Phone voices and speech languages installed and tested (4.5)
 - [ ] Pi: `best.onnx` copied, location set to the field, auto-scan set (4.4)
 - [ ] Optional demo farm: sign up `demo@agribot.app` in the app, then `npm run seed:demo` in `backend` with
-      `MONGODB_URI` pointing at the **hosted** database. It prints the matching Pi settings.
+      `MONGODB_URI` pointing at the **dedicated demo** database. It prints the matching Pi settings.
 
 **One hour before**
 - [ ] Open the app so Render wakes up; check the Field tab forecast loads
@@ -380,7 +483,7 @@ Flutter paths are under `flutter_app/`, backend paths under `backend/`.
 |---|---|---|---|
 | `GEMINI_API_KEY` | backend | – | Gemini key; without it Gemini is skipped |
 | `GROQ_API_KEY` | backend | – | Groq key; without it Groq is skipped |
-| `LLM_MODELS` | backend | `gemini:gemini-3.5-flash,groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b` | Model order, `provider:model` (providers: `gemini`, `groq`, `ollama`) |
+| `LLM_MODELS` | backend | `groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini:gemini-3.5-flash` | Model order, `provider:model` (providers: `gemini`, `groq`, `ollama`) |
 | `ROBOT_LATITUDE` / `ROBOT_LONGITUDE` | Pi | 19.047838 / 72.872712 (Mumbai) | Where the robot is |
 | `SIMULATE_ROUTE` | Pi | `false` | Drive a simulated route around that spot |
 | `ROUTE_ROWS`, `ROUTE_ROW_LENGTH`, `ROUTE_ROW_GAP`, `ROUTE_SPEED`, `ROUTE_BEARING` | Pi | 6, 48 m, 7 m, 0.8 m/s, 90° | Shape of the simulated route |

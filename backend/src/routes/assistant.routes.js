@@ -5,6 +5,7 @@ const rateLimit = require('../middleware/rate-limit.middleware');
 const User = require('../models/User');
 const llm = require('../services/llm');
 const { LANGUAGES, createToolbox, runAgent } = require('../services/assistant');
+const { AssistantAbortError, createDeadline, withSignal } = require('../services/assistant-deadline');
 
 const router = express.Router();
 // Protects the free AI quota: 30 questions per IP every 10 minutes.
@@ -45,18 +46,32 @@ router.post('/chat', authenticateToken, assistantLimiter, async (req, res) => {
   const validationError = validateChat(req.body);
   if (validationError) return sendError(res, 400, validationError);
   const { scan } = req.body;
+  // Authentication/rate limiting precede this shared budget for DB, tools and AI.
+  const deadline = createDeadline();
+  const disconnected = () => deadline.abort(new AssistantAbortError('client_closed'));
+  const closed = () => { if (!res.writableEnded) disconnected(); };
+  req.once('aborted', disconnected);
+  res.once('close', closed);
+  if (req.aborted || res.destroyed) disconnected();
   try {
-    const stored = await User.findById(req.user._id).select('farm').lean();
+    const stored = await withSignal(deadline.signal, () => User.findById(req.user._id).select('farm').lean());
     const result = await runAgent({
       messages: recentHistory(req.body.messages),
       lang: req.body.lang || 'en',
       scan: scan ? { label: scan.label, status: scan.status, confidence: scan.confidence, severity: scan.severity ?? null } : null,
       toolbox: createToolbox({ _id: req.user._id, farm: stored?.farm }),
       chat: llm.chat,
+      signal: deadline.signal,
     });
     if (!result.reply) return sendError(res, 502, 'AgriBot could not form an answer. Please try again.');
     return res.json({ success: true, data: result });
   } catch (error) {
+    if (deadline.signal.aborted) {
+      if (!res.destroyed && !res.headersSent && deadline.signal.reason?.code === 'deadline') {
+        return sendError(res, 504, deadline.signal.reason.message);
+      }
+      return;
+    }
     if (error instanceof llm.LlmError) {
       console.error('Assistant AI error:', error.message);
       if (error.status === 429) return sendError(res, 429, 'The free AI limit was reached. Please try again in a minute.');
@@ -65,6 +80,10 @@ router.post('/chat', authenticateToken, assistantLimiter, async (req, res) => {
     }
     console.error('Assistant error:', error.message);
     return sendError(res, 500, 'AgriBot could not answer right now.');
+  } finally {
+    deadline.dispose();
+    req.removeListener('aborted', disconnected);
+    res.removeListener('close', closed);
   }
 });
 

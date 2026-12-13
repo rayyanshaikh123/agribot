@@ -5,13 +5,13 @@
 //
 //   npm run seed:demo                 (the demo@agribot.app account)
 //   npm run seed:demo -- me@farm.com  (another account)
-require('dotenv').config();
 
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 
 const connectDatabase = require('../config/db');
+const validateDatabase = require('../config/demo-database');
 const demo = require('../data/demo-farm');
 const Detection = require('../models/Detection');
 const RobotData = require('../models/RobotData');
@@ -22,6 +22,7 @@ const { offsetFrom, routePoint } = require('./demo-route');
 const PHOTOS = path.resolve(__dirname, '../../../ai/test_images');
 const COLOURS = { Healthy: '#22C55E', 'Bacterial Spot': '#F97316', 'Early Blight': '#EAB308', 'Late Blight': '#EF4444', 'Yellow Leaf Curl Virus': '#A855F7' };
 const HOUR = 3600e3;
+const SEEDED_ROBOT_STATUS = 'demo: simulated seed readings';
 
 function areaAcres(points) {
   const lat0 = (points.reduce((s, p) => s + p[0], 0) / points.length) * (Math.PI / 180);
@@ -86,25 +87,13 @@ function reading(at) {
   };
 }
 
-async function main() {
-  const email = (process.argv[2] || 'demo@agribot.app').toLowerCase();
-  let sharp;
-  try {
-    sharp = require('sharp');
-  } catch {
-    throw new Error('sharp is not installed. Run "npm install" in backend.');
-  }
-  await connectDatabase();
-  const user = await User.findOne({ email });
-  if (!user) throw new Error(`No account for ${email}. Sign up in the app first.`);
-
+async function prepareSeed({ user, sharp, runDetect = detect, now = Date.now(), photos = PHOTOS }) {
+  if (!user?._id) throw new Error('A demo account is required.');
+  if (typeof sharp !== 'function' || typeof runDetect !== 'function') throw new Error('Image processing and inference are required.');
   const { route } = demo;
   const centre = { latitude: route.latitude, longitude: route.longitude };
   const centroid = demo.boundary.reduce((s, [lat, lon]) => [s[0] + lat / demo.boundary.length, s[1] + lon / demo.boundary.length], [0, 0]);
-  const now = Date.now();
-
-  // 1. The field.
-  user.farm = {
+  const farm = {
     name: demo.name,
     latitude: Math.round(centroid[0] * 1e6) / 1e6,
     longitude: Math.round(centroid[1] * 1e6) / 1e6,
@@ -113,71 +102,96 @@ async function main() {
     plantedAt: new Date(now - demo.cropAgeDays * 24 * HOUR),
     boundary: demo.boundary,
   };
-  await user.save();
-  console.log(`Field: ${demo.name}, ${user.farm.areaAcres} acres, planted ${demo.cropAgeDays} days ago.`);
-
-  // 2. Replace earlier demo data in and around the field.
-  const box = (d) => ({ $gte: centre.latitude - d, $lte: centre.latitude + d });
-  const lonBox = (d) => ({ $gte: centre.longitude - d, $lte: centre.longitude + d });
-  const inField = { 'location.latitude': box(0.004), 'location.longitude': lonBox(0.004) };
-  const removedFinds = await Detection.deleteMany({ ...inField, $or: [{ owner: null }, { owner: user._id }] });
-  const removedReadings = await RobotData.deleteMany({ ...inField, createdAt: { $gte: new Date(now - 3 * 24 * HOUR) } });
-  console.log(`Removed ${removedFinds.deletedCount} earlier finds and ${removedReadings.deletedCount} readings in the field.`);
-
-  // 3. The finds, each checked by the model.
+  // Account-specific identity covers shared robot scans as well as owned phone scans.
+  const demoDatasetId = `agribot-demo-v1:${user._id}`;
   const docs = [];
   for (const find of demo.finds) {
-    const file = path.join(PHOTOS, find.label, `${find.photo}.jpg`);
+    const file = path.join(photos, find.label, `${find.photo}.jpg`);
     const buffer = await crop43(sharp, fs.readFileSync(file));
-    const result = await detect(buffer);
+    const result = await runDetect(buffer);
     if (result.summary.label !== find.label) console.warn(`  ${find.label} ${find.photo}.jpg: the model says ${result.summary.label}`);
     const robot = find.by === 'robot';
     const at = new Date(now - find.hoursAgo * HOUR);
     const position = offsetFrom(centre, robot ? onRow(find.at, route) : find.at);
     const { jpeg, scale, width, height } = await annotate(sharp, buffer, result);
     docs.push({
-      _id: new mongoose.Types.ObjectId(),
+      _id: new mongoose.Types.ObjectId(), demoDatasetId,
       summary: result.summary,
       detections: result.detections.map((d) => ({ classId: d.classId, label: d.label, confidence: d.confidence, box: d.box.map((v) => Math.round(v * scale)) })),
-      width,
-      height,
-      inferenceMs: result.inferenceMs,
-      severity: find.severity ?? null,
-      source: robot ? 'camera' : 'phone',
-      owner: robot ? null : user._id,
+      width, height, inferenceMs: result.inferenceMs, severity: find.severity ?? null,
+      source: robot ? 'camera' : 'phone', owner: robot ? null : user._id,
       location: { latitude: position.latitude, longitude: position.longitude, accuracy: robot ? null : 4 },
-      image: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
-      createdAt: at,
-      updatedAt: at,
+      image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, createdAt: at, updatedAt: at,
     });
   }
-  await Detection.collection.insertMany(docs);
-  const diseased = docs.filter((d) => d.summary.status === 'disease').length;
-  console.log(`Added ${docs.length} finds: ${diseased} with disease, ${docs.length - diseased} healthy.`);
-
-  // 4. A day of robot readings along its route: one a minute, then every 10 s (as often as the
-  // simulator publishes) for the last two hours, so the map draws its route smoothly.
   const readings = [];
   for (let at = now - 24 * HOUR; at <= now; at += at < now - 2 * HOUR ? 60e3 : 10e3) {
     const [east, north] = routePoint(at / 1000, route);
     const date = new Date(at);
-    readings.push({
-      sensors: reading(at),
-      robot: { status: 'online', lastUpdated: date },
-      location: offsetFrom(centre, [east, north]),
-      createdAt: date,
-      updatedAt: date,
-    });
+    readings.push({ demoDatasetId, sensors: reading(at), robot: { status: SEEDED_ROBOT_STATUS, lastUpdated: date },
+      location: offsetFrom(centre, [east, north]), createdAt: date, updatedAt: date });
   }
-  await RobotData.collection.insertMany(readings);
-  console.log(`Added ${readings.length} robot readings along its route.`);
-
-  console.log('The seeded route is historical demo data; the Pi service reports its configured fixed position.');
-  await mongoose.disconnect();
+  return { farm, docs, readings, demoDatasetId };
 }
 
-main().catch(async (error) => {
-  console.error(`Demo seed failed: ${error.message}`);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+// Preparation always completes before the first write, including on dry runs.
+async function seed({ user, prepare, startSession, dryRun = false, collections }) {
+  if (!user?._id || typeof prepare !== 'function' || !collections) throw new Error('Missing seed inputs.');
+  const prepared = await prepare(user);
+  const { farm, docs, readings, demoDatasetId } = prepared;
+  if (!farm || !Array.isArray(docs) || !docs.length || !Array.isArray(readings) || !readings.length || demoDatasetId !== `agribot-demo-v1:${user._id}` ||
+      [...docs, ...readings].some((doc) => doc.demoDatasetId !== demoDatasetId)) throw new Error('Invalid prepared demo dataset.');
+  if (dryRun) return prepared;
+  if (typeof startSession !== 'function') throw new Error('MongoDB transaction support is required.');
+  const session = await startSession();
+  try {
+    await session.withTransaction(async () => {
+      const result = await collections.users.updateOne({ _id: user._id }, { $set: { farm } }, { session });
+      if (result.matchedCount !== 1) throw new Error('Demo account no longer exists.');
+      await collections.detections.deleteMany({ demoDatasetId }, { session });
+      await collections.readings.deleteMany({ demoDatasetId }, { session });
+      await collections.detections.insertMany(docs, { session });
+      await collections.readings.insertMany(readings, { session });
+    });
+  } finally {
+    await session.endSession();
+  }
+  return prepared;
+}
+
+function parseArgs(args) {
+  let email = null, dryRun = false;
+  for (const arg of args) {
+    if (arg === '--dry-run') dryRun = true;
+    else if (arg.startsWith('-') || email) throw new Error('Usage: npm run seed:demo -- [email] [--dry-run]');
+    else email = arg.trim().toLowerCase();
+  }
+  email ||= 'demo@agribot.app';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('A valid account email is required.');
+  return { email, dryRun };
+}
+
+async function main() {
+  require('dotenv').config();
+  const { email, dryRun } = parseArgs(process.argv.slice(2));
+  const expected = validateDatabase(process.env.MONGODB_URI, process.env.DEMO_DATABASE_NAME || 'agribot_demo');
+  let sharp;
+  try { sharp = require('sharp'); } catch { throw new Error('sharp is not installed. Run "npm install" in backend.'); }
+  await connectDatabase();
+  if (mongoose.connection.name !== expected) throw new Error('Connected database does not match the dedicated demo database.');
+  const user = await User.findOne({ email });
+  if (!user) throw new Error(`No account for ${email}. Sign up in the app first.`);
+  const prepared = await seed({ user, dryRun, prepare: (account) => prepareSeed({ user: account, sharp }),
+    startSession: () => mongoose.startSession(),
+    collections: { users: User.collection, detections: Detection.collection, readings: RobotData.collection } });
+  console.log(`${dryRun ? 'Dry run: prepared' : 'Committed'} ${prepared.docs.length} finds and ${prepared.readings.length} readings for ${email}.`);
+  const r = demo.route;
+  console.log(`Pi demo settings: SIMULATE_ROUTE=true ROBOT_LATITUDE=${r.latitude} ROBOT_LONGITUDE=${r.longitude} ROUTE_ROWS=${r.rows} ROUTE_ROW_LENGTH=${r.rowLength} ROUTE_ROW_GAP=${r.rowGap} ROUTE_SPEED=${r.speed} ROUTE_BEARING=${r.bearing} AUTO_SCAN_INTERVAL_SECONDS=0`);
+}
+
+if (require.main === module) {
+  main().catch((error) => { console.error(`Demo seed failed: ${error.message}`); process.exitCode = 1; })
+    .finally(() => mongoose.disconnect());
+}
+
+module.exports = { validateDatabase, parseArgs, prepareSeed, seed };

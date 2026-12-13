@@ -41,3 +41,25 @@ Map<String, String> parseSensorStatus(Object? json) {
       if (entry.key is String && entry.value is String) entry.key as String: entry.value as String,
   };
 }
+
+/// The stored dashboard status belongs to the reading itself; it may predate
+/// the latest heartbeat. Seed data marks every value as simulated, while a Pi
+/// climate demo only marks temperature and humidity as simulated.
+bool seededReadings(String? dashboardStatus) =>
+    dashboardStatus?.trim().toLowerCase().startsWith('demo:') ?? false;
+
+Map<String, String> dashboardSensorStatus(String? dashboardStatus, Map<String, String> presenceStatus, {bool demoMode = false}) {
+  if (seededReadings(dashboardStatus)) {
+    return const {'dht22': 'simulated', 'rainfall': 'simulated', 'ph': 'simulated'};
+  }
+  final status = {...presenceStatus};
+  if ((dashboardStatus?.toLowerCase().contains('demo: simulated temperature/humidity') ?? false) || demoMode) {
+    status['dht22'] = 'simulated';
+  }
+  return status;
+}
+
+bool readingsAreSample(String? dashboardStatus, Map<String, String> sensorStatus, {bool demoMode = false}) =>
+    seededReadings(dashboardStatus) || demoMode ||
+    dashboardSensorStatus(dashboardStatus, sensorStatus, demoMode: demoMode).values
+        .any((status) => const ['simulated', 'placeholder', 'uncalibrated'].contains(status));

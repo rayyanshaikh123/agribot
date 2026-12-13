@@ -208,13 +208,13 @@ JWT_SECRET=<private farmer JWT signing secret>
 ROBOT_INGEST_KEY=<private robot ingestion key>
 ```
 
-Ask AgriBot (the assistant) needs at least one AI key. Gemini answers first; Groq's `gpt-oss-120b` and `gpt-oss-20b` take over when Gemini is rate-limited, overloaded or slow (a failing model is skipped for 1 minute after a rate limit, 5 minutes after an overload or an 8 s timeout). A provider without a key is skipped.
+Ask AgriBot (the assistant) needs at least one AI key. Groq's `gpt-oss-120b` answers first, followed by `gpt-oss-20b`, with Gemini as backup when Groq is unavailable (a failing model is skipped for 1 minute after a rate limit, 5 minutes after an overload or an 8 s timeout). A provider without a key is skipped.
 
 ```text
 GEMINI_API_KEY=<from aistudio.google.com/apikey>
 GROQ_API_KEY=<from console.groq.com/keys>
 # Optional order, as provider:model:
-# LLM_MODELS=gemini:gemini-3.5-flash,groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b
+# LLM_MODELS=groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini:gemini-3.5-flash
 ```
 
 Measured in December 2026 on free keys: Gemini allows 5 requests a minute and was often overloaded ("high demand"); Groq allows 8,000 tokens a minute per model, about two questions a minute each. One question takes 2–4 requests.
@@ -775,7 +775,7 @@ For presenting without the rover, `npm run seed:demo` (in `backend`) sets up the
 - **A week of finds** with the test photos and the model's own results: mostly healthy leaves, a few scattered diseases, and late blight building up in the north-east corner, including one of the farmer's own Lens scans.
 - **A day of robot readings** along its route, so the map and the sensor charts are full straight away.
 
-Run it again just before the demo so "3 h ago" stays true; it replaces its own data each time. It prints the matching Pi settings; run the simulator with them and `CAMERA=folder AUTO_SCAN_INTERVAL_SECONDS=0`, so a new find appears on the map only when you press **Scan now** on the Robot tab.
+Use a dedicated `agribot_demo` database (`backend/demo.env.example`). Seeding prepares all images and model results before writes, then replaces only the account’s tagged demo dataset in one MongoDB transaction. Atlas or a local replica set is required. `--dry-run` prepares the dataset without writing it. Untagged historical records are preserved; there is no geographical bulk deletion. Run it again just before the demo so "3 h ago" stays true. It prints the matching Pi settings; run the simulator with them and `CAMERA=folder AUTO_SCAN_INTERVAL_SECONDS=0`, so a new find appears on the map only when you press **Scan now** on the Robot tab.
 
 Build the app with `--dart-define=DEMO_FIELD=true` to show the farmer standing at the edge of that field instead of using the phone's GPS. **Show the way** then walks them to the find. The compass still turns the beam. The account sheet has a **Demo location** switch to go back to real GPS.
 
@@ -878,3 +878,68 @@ installed. `PLAYWRIGHT_MODULE` can point to an existing Playwright `index.mjs`;
 uses a 430 × 932 phone viewport, 3× resolution, and a fixed date/time in India.
 It writes four PNGs and a capture report to `docs/screenshots/`.
 The production app continues to use `lib/main.dart`.
+
+## Indoor demo readiness (Android and iOS)
+
+Use [the updated handoff](docs/HANDOFF.md#execution-update-13-december-2026) for the
+remaining deployment and device checks. `render.demo.yaml` describes a separate
+demo service; it does not modify the existing production deployment.
+
+The phone platforms require different exports of the same trained checkpoint:
+
+| Target | Artifact | Export command, from `ai/` |
+| --- | --- | --- |
+| Pi | `ai/models/weights/best.onnx` | `python scripts/export_onnx.py` |
+| Android | `flutter_app/assets/models/agribot.tflite` | `python scripts/export_tflite.py` |
+| iOS | `flutter_app/assets/models/agribot.mlpackage.zip` | `python scripts/export_coreml.py` |
+
+Core ML export uses an isolated copy of the trained weights and atomically
+replaces a validated package archive. Neither model export nor an unsigned build
+proves that inference works on the physical device. The detector plugin caches
+models by filename: a replacement model must be validated after reinstalling or
+clearing that app’s cached model; rebuilding alone may retain the old model.
+
+From the repository root:
+
+```bash
+python3 tools/demo.py check --platform all
+python3 tools/demo.py run-pi --env pi/.env.demo --dry-run
+python3 tools/demo.py run-pi --env pi/.env.demo
+python3 tools/demo.py build android --api-url https://your-demo-service.onrender.com
+python3 tools/demo.py build ios --api-url https://your-demo-service.onrender.com
+```
+
+Copy `pi/demo.env.example` to the ignored `pi/.env.demo` and fill it privately
+before running the Pi service. The runner fixes the matching Dindori route, uses
+a folder camera, labels simulated sensors, leaves pH unavailable, disables all
+motion, and isolates saved connection state in `.demo/pi-state.json`. It refuses
+a saved state pointing at a different backend and refuses the production URL.
+The real Pi/ESP32 configuration is not overwritten. The local demo diagnostics
+API is bound to `127.0.0.1:8001`.
+
+The build commands require the appropriate model and use `lib/main.dart`, an
+explicit demo API URL and `DEMO_FIELD=true`. `--dry-run` prints the command and
+missing prerequisites without building. The iOS command uses `--no-codesign`;
+signing, installation and speech/inference checks on both phones remain separate.
+The helper never deploys hosting, installs SDKs or prints credentials.
+
+To verify a backend later, put `DEMO_EMAIL`/`DEMO_PASSWORD` or a short-lived
+`DEMO_JWT` in the ignored private configuration and run:
+
+```bash
+python3 tools/demo.py verify-host --api-url https://your-demo-service.onrender.com --env backend/.env.demo
+# Optional: require an online model/camera and recorded route/finds:
+python3 tools/demo.py verify-host --api-url https://your-demo-service.onrender.com --env backend/.env.demo --require-robot
+# Optional: perform one tool-using assistant request per language (uses AI quota):
+python3 tools/demo.py verify-host --api-url https://your-demo-service.onrender.com --env backend/.env.demo --ask
+```
+
+Verification checks health/database, authentication, farm, forecast, assistant
+configuration, robot status, route and located scans. Redirects are refused to
+avoid forwarding credentials, login is attempted once, and reports exclude
+tokens, passwords and raw API bodies. It never sends heartbeats, motion commands
+or seed writes. A successful backend report is not physical-device acceptance.
+
+For an iOS build using the existing Xcode signing configuration, add `--codesign`
+to `tools/demo.py build ios`. The default remains an unsigned compilation;
+neither build command installs the app or proves on-device inference/voice.

@@ -51,14 +51,14 @@ function useEnv(vars) {
 
 const hi = [{ role: 'user', content: 'hi' }];
 
-test('Gemini answers first and Groq gpt-oss is the backup; a provider without a key is skipped', () => {
+test('Groq answers first and Gemini is the backup; a provider without a key is skipped', () => {
   let restore = useEnv({ LLM_MODELS: '', GEMINI_API_KEY: 'g', GROQ_API_KEY: 'q' });
   try {
     const s = llm.status();
     assert.equal(s.ready, true);
-    assert.equal(s.provider, 'gemini');
-    assert.equal(s.models[0].startsWith('gemini:'), true);
-    assert.deepEqual(s.models.slice(1), ['groq:openai/gpt-oss-120b', 'groq:openai/gpt-oss-20b']);
+    assert.equal(s.provider, 'groq');
+    assert.deepEqual(s.models.slice(0, 2), ['groq:openai/gpt-oss-120b', 'groq:openai/gpt-oss-20b']);
+    assert.equal(s.models[2].startsWith('gemini:'), true);
   } finally {
     restore();
   }
@@ -170,7 +170,7 @@ test('missing keys and a bad model list are reported before any request', async 
   let restore = useEnv({ LLM_MODELS: '', GEMINI_API_KEY: '', GROQ_API_KEY: '' });
   try {
     assert.equal(llm.status().ready, false);
-    assert.match(llm.status().reason, /GEMINI_API_KEY or GROQ_API_KEY/);
+    assert.match(llm.status().reason, /GROQ_API_KEY or GEMINI_API_KEY/);
     await assert.rejects(llm.chat({ messages: hi }), (e) => e.status === 503 && /^The assistant is not configured/.test(e.message));
   } finally {
     restore();

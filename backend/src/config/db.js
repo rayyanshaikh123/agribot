@@ -1,5 +1,6 @@
 const dns = require('dns');
 const mongoose = require('mongoose');
+const validateDemoDatabase = require('./demo-database');
 
 const FALLBACK_DNS = ['1.1.1.1', '8.8.8.8', '2001:4860:4860::8888'];
 
@@ -28,8 +29,15 @@ async function connectDatabase() {
     throw new Error('MONGODB_URI is not configured in the environment.');
   }
 
+  const demoDatabase = process.env.AGRIBOT_DEMO === 'true'
+    ? validateDemoDatabase(mongoUri, process.env.DEMO_DATABASE_NAME || 'agribot_demo') : null;
+
   if (mongoUri.startsWith('mongodb+srv://')) configureDns();
   await mongoose.connect(mongoUri);
+  if (demoDatabase && mongoose.connection.name !== demoDatabase) {
+    await mongoose.disconnect();
+    throw new Error('Connected database does not match the dedicated demo database.');
+  }
   console.log('MongoDB connected successfully.');
 }
 

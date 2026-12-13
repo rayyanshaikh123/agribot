@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 // One crop-disease scan from the robot camera, produced by the Pi's YOLO model.
 const detectionSchema = new mongoose.Schema(
   {
+    demoDatasetId: { type: String, default: null, index: true },
     summary: {
       status: { type: String, enum: ['healthy', 'disease', 'none'], required: true },
       label: { type: String, required: true },

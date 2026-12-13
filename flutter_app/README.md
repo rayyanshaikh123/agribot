@@ -94,3 +94,18 @@ lib/
 ├── widgets/                  Hatch texture, cards, chips, pill tabs, charts, field map
 └── screens/                  Auth, home shell, field, leaf scan, robot, share sheet, map
 ```
+
+## Real indoor demo builds
+
+Android Lens requires `assets/models/agribot.tflite`. iOS Lens requires
+`assets/models/agribot.mlpackage.zip` (Core ML); TFLite is not the iOS model.
+Export from the same trained `best.pt` using the scripts in `ai/scripts/`.
+The app checks that the correct platform asset is bundled before loading it.
+
+Use the root `tools/demo.py build android|ios --api-url <demo-backend-origin>`
+helper to require the platform model and build the real app with the demo backend
+and field location mode. The iOS helper only compiles with `--no-codesign`; signing,
+installation and real-device testing are still required. Model caches are keyed
+by filename in the detector plugin, so verify replacement models after clearing
+that cache or reinstalling the app. See [the handoff](../docs/HANDOFF.md) for the
+separate demo database and the remaining device checks.
