@@ -24,9 +24,9 @@ code-only work below. The following checks have now actually run locally:
 | --- | --- |
 | Trained model | YOLO26s; five expected tomato classes; 640px input |
 | Pi ONNX export | Static input, opset 17 / IR 8; 15/15 sample labels matched |
-| iOS Core ML | Exported archive compiled and inferred on Mac CPU; 15/15 sample labels matched |
+| iOS Core ML | Mac CPU: 15/15 sample labels matched; iPhone 15: bundled Early Blight sample detected at 95.5%, saved with photo/location |
 | Android TFLite | Supplied file and class metadata verified; device inference pending |
-| Native iOS build | Reached Xcode compilation; stopped when free disk fell below 600 MiB; no completed build |
+| Native iOS build | Signed Profile build installed on iPhone 15; physical-device smoke test passed |
 | Dedicated demo seed | Dry run and transaction commit: 20 finds, 2,041 simulated readings |
 | Real MongoDB transaction test | Passed preservation, repeated seeding and rollback checks |
 | Pi tests with supplied model | 161 passed; no skips |
@@ -46,10 +46,15 @@ Private local files now include `backend/.env.demo` and `pi/.env.demo`. The loca
 rehearsal uses `http://127.0.0.1:5001`, the dedicated `agribot_demo` database on a
 local replica set at port 27018, the photo-folder camera and a simulated route.
 Drive, arm, ESP32 and BLE are disabled. Seeded and live sample sensor readings
-remain labeled as simulated. Trained models and credentials remain ignored. The interrupted iOS build
-outputs and iOS SDK cache downloaded by that attempt were removed, restoring
-about 2 GiB of free disk. The generated CocoaPods/Swift package integration is
-retained; a fresh native build still needs SDK downloads and more free disk.
+remain labeled as simulated. Trained models and credentials remain ignored. The earlier interrupted iOS build
+was followed by a successful signed Profile build using two concurrent Xcode jobs
+and the existing development certificate. The provisioning profile includes the
+connected iPhone and local signature verification passes. Physical iPhone smoke tests subsequently passed: authenticated farm data, seven-day
+forecast, English/Hindi/Marathi farm-tool replies and actual Core ML analysis.
+The first phone analysis took 856 ms, including model loading; this is not a
+steady-state benchmark. Satellite imagery and the saved result were checked
+visually. Screenshots and redacted evidence are in
+[the iPhone verification folder](screenshots/iphone/README.md).
 Original `backend/.env` was preserved. Redacted local acceptance and socket evidence
 are in ignored `.demo/local-backend-check.json` and `.demo/scan-evidence.json`. The supplied `best.pt.zip` was already a
 PyTorch checkpoint internally; an unchanged copy was saved as `best.pt`.
@@ -61,7 +66,7 @@ access. Render access and a hosted MongoDB connection remain needed for a public
 demo deployment; the supplied MongoDB URI points to a local machine.
 
 Remaining acceptance work: hosted deployment, Android release/device verification,
-iOS build/signing/installation and native Lens/voice checks, and physical Pi camera,
+iOS live-camera capture and microphone/voice checks, and physical Pi camera,
 sensors and robot commissioning. Do not treat the local rehearsal as physical
 hardware acceptance. The historical snapshot and earlier deferred-check table
 below are retained for context.

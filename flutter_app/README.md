@@ -51,6 +51,34 @@ This checks compilation without Apple signing credentials. To install on your iP
 
 The project includes CocoaPods support for plugins that do not provide Swift packages. Keep `Podfile` and `Podfile.lock` committed; generated `Pods/` and `Flutter/ephemeral/` stay local.
 
+### Real iPhone smoke test
+
+`integration_test/device_smoke_test.dart` runs the real app against a dedicated
+demo backend and the bundled iOS Core ML model. Supply a private, ignored JSON
+file with `API_URL`, `DEMO_API_URL`, `DEMO_EMAIL`, `DEMO_PASSWORD` and
+`DEMO_FIELD` (`"true"`). Both URL entries must be the demo server's origin,
+reachable from the phone; a Mac's LAN address works while both devices share a
+network. The test rejects the production host and phone loopback addresses.
+Use temporary demo credentials: these defines are compiled into the test app.
+
+```bash
+flutter drive --profile --no-pub --timeout=240 \
+  --driver=test_driver/device_smoke.dart \
+  --target=integration_test/device_smoke_test.dart \
+  --dart-define-from-file=../.demo/iphone-test.json -d <iphone-id>
+```
+
+The phone must enable Developer Mode, trust the development profile and allow
+Local Network access. The test preserves existing server/token Keychain entries,
+authenticates a dedicated demo account, checks farm/forecast data, asks actual
+English/Hindi/Marathi questions with farm tools, and infers the labeled bundled
+Early Blight photo through native Core ML. It waits for the real scan to save to
+the demo server. It captures the actual dashboard, map, assistant and inference
+result in `build/device_smoke/`, alongside a redacted JSON report. It does not
+activate the live camera or microphone, or verify satellite tile availability.
+Install a normal `lib/main.dart` build after testing so reopening the app does not
+rerun the integration entry point.
+
 ## Features
 
 - **Field**: a map header with a mint field map, plus Overview, Analysis and Trends tabs. They show live sensor chips, the crop-health card, recommendations, and charts by hour, day or week.

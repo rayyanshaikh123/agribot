@@ -1,0 +1,67 @@
+{
+  "device_smoke": {
+    "authenticated": true,
+    "farm_boundary_points": 5,
+    "forecast_days": 7,
+    "assistant_languages": {
+      "en": {
+        "reply_characters": 73,
+        "tools": [
+          "get_farm_profile"
+        ]
+      },
+      "hi": {
+        "reply_characters": 72,
+        "tools": [
+          "get_farm_profile"
+        ]
+      },
+      "mr": {
+        "reply_characters": 60,
+        "tools": [
+          "get_farm_profile"
+        ]
+      }
+    },
+    "on_device": true,
+    "detection_count": 1,
+    "detected_labels": [
+      "Early Blight"
+    ],
+    "expected_photo_label": "Early Blight",
+    "inference_ms": 856
+  },
+  "verification": {
+    "device": "iPhone 15",
+    "os": "iOS 26.2.1",
+    "build_mode": "profile",
+    "verified_at": "2026-12-13",
+    "driver_result": "passed",
+    "backend": "dedicated local demo server",
+    "image_source": "bundled PlantVillage Early Blight sample",
+    "screenshot_review": [
+      "dashboard forecast visible",
+      "Esri satellite imagery and boundary visible",
+      "Marathi farm-aware reply visible",
+      "Early Blight 95% and Saved to your scans visible"
+    ],
+    "scope_limits": [
+      "Live camera capture and microphone/voice recognition not tested",
+      "Robot route and farmer position simulated",
+      "Sample-photo smoke test, not held-out accuracy evaluation",
+      "856 ms includes first native model loading and processing"
+    ]
+  },
+  "post_run_database_check": {
+    "saved_native_scan": true,
+    "summary": {
+      "status": "disease",
+      "label": "Early Blight",
+      "confidence": 0.9549741148948669
+    },
+    "inference_ms": 856,
+    "has_image": true,
+    "has_location": true,
+    "created_at": "2026-12-13T15:33:01.229Z"
+  }
+}
