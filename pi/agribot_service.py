@@ -445,7 +445,7 @@ def make_handler(bot):
                     raise ArmError("Retract from the app needs a commissioned arm (ARM_COMMISSIONED=true); use agribotctl.py on the Pi during commissioning.")
                 body = self._body()
                 if path == "/arm/nudge":
-                    data = bot.arm.nudge(body.get("direction"))
+                    data = bot.arm.nudge(body.get("direction"), body.get("joint"))
                 elif path == "/arm/jog":
                     data = bot.arm.jog(body.get("axis"), body.get("speed"), body.get("ms"))
                 elif path == "/arm/neutral-test":

@@ -54,6 +54,7 @@ RAW_MAX_OFFSET = 10  # neutral test stays within stop +/- 10 (firmware enforces 
 NEUTRAL_TEST_MAX_MS = 3000
 STOP_LATCH_SECONDS = 0.5  # after a stop, nudges are refused briefly (late in-flight requests)
 NUDGE_DIRECTIONS = ("up", "down")
+NUDGE_JOINTS = (None, "elbow", "wrist")
 MODES = ("disabled", "manual", "auto")
 PROBE_STATES = ("unknown", "retracted", "moving", "inserted", "partial")
 
@@ -444,22 +445,29 @@ class Arm:
 
         return self._execute("jog", "manual", body)
 
-    def nudge(self, direction):
-        """One short simultaneous elbow + wrist move for the app's Arm Up / Arm Down."""
+    def nudge(self, direction, joint=None):
+        """One short move for the app's arm buttons.
+
+        joint=None moves elbow + wrist together (Arm Up / Arm Down);
+        joint="elbow" or "wrist" moves only that servo (the Drive screen's
+        separate Elbow and Wrist controls). "up" uses ARM_UP_ELBOW_DIR /
+        ARM_UP_WRIST_DIR, "down" the opposite."""
         if direction not in NUDGE_DIRECTIONS:
             raise ArmError("direction must be 'up' or 'down'")
+        if joint not in NUDGE_JOINTS:
+            raise ArmError("joint must be 'elbow', 'wrist' or omitted (both)")
         if time.monotonic() - self._stopped_at < STOP_LATCH_SECONDS:
             raise ArmError("stop was just requested; release and press again")
         sign = 1 if direction == "up" else -1
-        elbow = sign * self.cfg.arm_up_elbow_dir * self.cfg.arm_nudge_speed
-        wrist = sign * self.cfg.arm_up_wrist_dir * self.cfg.arm_nudge_speed
+        elbow = sign * self.cfg.arm_up_elbow_dir * self.cfg.arm_nudge_speed if joint in (None, "elbow") else 0
+        wrist = sign * self.cfg.arm_up_wrist_dir * self.cfg.arm_nudge_speed if joint in (None, "wrist") else 0
         ms = self.cfg.arm_nudge_ms
 
         def body():
             # Timed motion: the pose is not known any more until a retract or re-home.
             self.probe = "partial"
             pos = self._move2(elbow, wrist, ms)
-            return {"direction": direction, "elbowSpeed": elbow, "wristSpeed": wrist, "ms": ms, "pos": pos}
+            return {"direction": direction, "joint": joint or "both", "elbowSpeed": elbow, "wristSpeed": wrist, "ms": ms, "pos": pos}
 
         return self._execute("nudge", "manual", body)
 

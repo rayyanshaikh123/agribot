@@ -68,7 +68,7 @@ class _DriveScreenState extends State<DriveScreen> {
   static const _storage = FlutterSecureStorage();
   static const _armTokenKey = 'agribot_arm_token';
   Map<String, dynamic>? _arm; // GET /arm from the Pi, null if unsupported/unreachable
-  String? _armHeld; // 'up' | 'down' while a button is held
+  String? _armHeld; // e.g. 'elbow-up' while a button is held
   String? _armError;
   String _armToken = '';
 
@@ -280,20 +280,22 @@ class _DriveScreenState extends State<DriveScreen> {
   ArmPanelState get _armState => ArmPanelState.from(_pi == null ? null : _arm, hasToken: _armToken.isNotEmpty, error: _armError);
 
   /// Repeats short capped nudges while the button is held; each one ends by itself on the Pi.
-  Future<void> _armHold(String direction) async {
+  /// [joint] 'elbow' or 'wrist': each servo has its own Up / Down.
+  Future<void> _armHold(String joint, String direction) async {
     final pi = _pi;
     if (pi == null || !_armState.canNudge || _armHeld != null) return;
+    final key = '$joint-$direction';
     HapticFeedback.selectionClick();
     setState(() {
-      _armHeld = direction;
+      _armHeld = key;
       _armError = null;
     });
-    while (_alive && _armHeld == direction && identical(pi, _pi)) {
+    while (_alive && _armHeld == key && identical(pi, _pi)) {
       try {
-        await pi.armNudge(direction, _armToken);
+        await pi.armNudge(direction, _armToken, joint: joint);
       } catch (e) {
         // A request refused just after release (stop latch) is expected: ignore it.
-        if (_alive && _armHeld == direction) {
+        if (_alive && _armHeld == key) {
           setState(() {
             _armError = e.toString().replaceFirst('Exception: ', '');
             _armHeld = null;
@@ -657,9 +659,16 @@ class _DriveScreenState extends State<DriveScreen> {
           ]),
           const SizedBox(height: 8),
           if (_arm != null) ...[
-            _holdButton('up', 'Up', Icons.keyboard_arrow_up, state.canNudge),
-            const SizedBox(height: 6),
-            _holdButton('down', 'Down', Icons.keyboard_arrow_down, state.canNudge),
+            for (final (joint, label) in const [('elbow', 'Elbow'), ('wrist', 'Wrist')]) ...[
+              Text(label, textAlign: TextAlign.center, style: const TextStyle(color: AgriColors.textOnDarkMuted, fontSize: 11, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Row(children: [
+                Expanded(child: _holdButton(joint, 'up', Icons.keyboard_arrow_up, state.canNudge)),
+                const SizedBox(width: 4),
+                Expanded(child: _holdButton(joint, 'down', Icons.keyboard_arrow_down, state.canNudge)),
+              ]),
+              const SizedBox(height: 8),
+            ],
             if (state.canRetract) ...[
               const SizedBox(height: 6),
               _actionButton('Retract', Icons.u_turn_left, _retract, enabled: true),
@@ -678,28 +687,25 @@ class _DriveScreenState extends State<DriveScreen> {
     );
   }
 
-  Widget _holdButton(String direction, String label, IconData icon, bool enabled) {
-    final active = _armHeld == direction;
+  Widget _holdButton(String joint, String direction, IconData icon, bool enabled) {
+    final active = _armHeld == '$joint-$direction';
     final fg = !enabled ? Colors.white38 : active ? AgriColors.forest : Colors.white;
     return Semantics(
       button: true,
       enabled: enabled,
-      label: 'Arm $label, hold to move',
+      label: '$joint $direction, hold to move',
       child: Listener(
-        onPointerDown: enabled ? (_) => _armHold(direction) : null,
+        onPointerDown: enabled ? (_) => _armHold(joint, direction) : null,
         onPointerUp: (_) => _armRelease(),
         onPointerCancel: (_) => _armRelease(),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: 48,
+          height: 44,
           decoration: BoxDecoration(
             color: active ? AgriColors.mint : Colors.white.withValues(alpha: enabled ? 0.12 : 0.05),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
           ),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(icon, size: 22, color: fg),
-            Text(label, style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w800)),
-          ]),
+          child: Icon(icon, size: 26, color: fg),
         ),
       ),
     );

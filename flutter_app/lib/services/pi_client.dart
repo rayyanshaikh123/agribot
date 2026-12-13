@@ -48,9 +48,11 @@ class PiClient {
   Future<Map<String, dynamic>> arm() async => _data(await _http.get(Uri.parse('$base/arm')).timeout(const Duration(seconds: 3)));
 
   /// One short, capped Arm Up / Arm Down move (elbow + wrist together). [token] = AGRIBOT_LOCAL_TOKEN on the Pi.
-  Future<Map<String, dynamic>> armNudge(String direction, String token) async => _data(await _http
+  /// [joint] 'elbow' or 'wrist' moves only that servo; null moves both together.
+  Future<Map<String, dynamic>> armNudge(String direction, String token, {String? joint}) async => _data(await _http
       .post(Uri.parse('$base/arm/nudge'),
-          headers: {'Content-Type': 'application/json', 'X-AgriBot-Token': token}, body: jsonEncode({'direction': direction}))
+          headers: {'Content-Type': 'application/json', 'X-AgriBot-Token': token},
+          body: jsonEncode({'direction': direction, if (joint != null) 'joint': joint}))
       .timeout(const Duration(seconds: 3)));
 
   /// Starts the robot's commissioned retract sequence (202 Accepted; poll [arm]).

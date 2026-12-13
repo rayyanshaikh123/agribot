@@ -146,6 +146,20 @@ class NudgeTests(unittest.TestCase):
         self.assertEqual((abs(result["elbowSpeed"]), result["ms"]), (40, 400))
         self.assertTrue(result["ok"])
 
+    def test_single_joint_nudges_move_only_that_servo(self):
+        arm, fw = make_arm({"ARM_NUDGE_SPEED": "40", "ARM_NUDGE_MS": "400", "ARM_JOG_MAX_SPEED": "40", "ARM_JOG_MAX_MS": "400"})
+        cases = [("elbow", "up", (40, 0)), ("elbow", "down", (-40, 0)), ("wrist", "up", (0, -40)), ("wrist", "down", (0, 40))]
+        for joint, direction, speeds in cases:
+            arm._stopped_at = 0
+            result = arm.nudge(direction, joint)
+            self.assertTrue(result["ok"], (joint, direction))
+            self.assertEqual(result["joint"], joint)
+            self.assertEqual((result["elbowSpeed"], result["wristSpeed"]), speeds)
+            self.assertEqual(fw.move2_log[-1][1], 400)
+        self.assertEqual(arm.nudge("up")["joint"], "both")
+        with self.assertRaisesRegex(ArmError, "joint"):
+            arm.nudge("up", "shoulder")
+
     def test_busy_arm_refuses_nudge(self):
         arm2, _ = make_arm()
         arm2._op_lock.acquire()
