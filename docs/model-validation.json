@@ -1,0 +1,697 @@
+{
+  "verified_at": "2026-12-13",
+  "checkpoint": {
+    "architecture": "yolo26s.yaml",
+    "scale": "s",
+    "checkpoint_version": "8.4.55",
+    "names": {
+      "0": "Bacterial Spot",
+      "1": "Early Blight",
+      "2": "Healthy",
+      "3": "Late Blight",
+      "4": "Yellow Leaf Curl Virus"
+    }
+  },
+  "artifacts": {
+    "ai/models/weights/best.pt": {
+      "bytes": 20349061,
+      "sha256": "4f81a12b092955898139318e0ecee47429c64a6d2662f915e94c18a5ce71f0ca"
+    },
+    "ai/models/weights/best.onnx": {
+      "bytes": 38162280,
+      "sha256": "c2cb1d4fbf79a627e578c338750e87968cb801f12f2069f60d8d6d470353dd83"
+    },
+    "flutter_app/assets/models/agribot.tflite": {
+      "bytes": 19108075,
+      "sha256": "6760b6f2843f010a06f2284fbf70b6f3d3bb335472521529aad6265934e21bbb"
+    },
+    "flutter_app/assets/models/agribot.mlpackage.zip": {
+      "bytes": 32778802,
+      "sha256": "dd5f9aa5e1d0385947b5d9e52478fe5450f283f3adfeb3e97abd85ead7ecc954"
+    }
+  },
+  "summary": {
+    "images": 15,
+    "pytorch_native_correct": 15,
+    "pytorch_raw_correct": 15,
+    "pi_onnx_correct": 15,
+    "native_onnx_class_agreement": 15,
+    "matching_head_confidence_max_error": 1.6391277313232422e-05,
+    "matching_head_box_max_pixel_delta": 0,
+    "median_onnx_ms": 199.88,
+    "median_pytorch_raw_ms": 131.4
+  },
+  "coreml": {
+    "host": "Apple M2 CPU_ONLY (not iOS phone)",
+    "correct": 15,
+    "median_ms": 77.21,
+    "photos": [
+      {
+        "image": "ai/test_images/Bacterial Spot/1.jpg",
+        "expected": "Bacterial Spot",
+        "summary": {
+          "label": "Bacterial Spot",
+          "confidence": 0.5471
+        },
+        "detections": 1,
+        "ms": 149.85
+      },
+      {
+        "image": "ai/test_images/Bacterial Spot/2.jpg",
+        "expected": "Bacterial Spot",
+        "summary": {
+          "label": "Bacterial Spot",
+          "confidence": 0.961
+        },
+        "detections": 1,
+        "ms": 69.33
+      },
+      {
+        "image": "ai/test_images/Bacterial Spot/3.jpg",
+        "expected": "Bacterial Spot",
+        "summary": {
+          "label": "Bacterial Spot",
+          "confidence": 0.9688
+        },
+        "detections": 1,
+        "ms": 69.13
+      },
+      {
+        "image": "ai/test_images/Early Blight/1.jpg",
+        "expected": "Early Blight",
+        "summary": {
+          "label": "Early Blight",
+          "confidence": 0.9557
+        },
+        "detections": 1,
+        "ms": 69.4
+      },
+      {
+        "image": "ai/test_images/Early Blight/2.jpg",
+        "expected": "Early Blight",
+        "summary": {
+          "label": "Early Blight",
+          "confidence": 0.9446
+        },
+        "detections": 1,
+        "ms": 70.82
+      },
+      {
+        "image": "ai/test_images/Early Blight/3.jpg",
+        "expected": "Early Blight",
+        "summary": {
+          "label": "Early Blight",
+          "confidence": 0.9598
+        },
+        "detections": 1,
+        "ms": 78.29
+      },
+      {
+        "image": "ai/test_images/Healthy/1.jpg",
+        "expected": "Healthy",
+        "summary": {
+          "label": "Healthy",
+          "confidence": 0.9621
+        },
+        "detections": 1,
+        "ms": 81.46
+      },
+      {
+        "image": "ai/test_images/Healthy/2.jpg",
+        "expected": "Healthy",
+        "summary": {
+          "label": "Healthy",
+          "confidence": 0.8851
+        },
+        "detections": 1,
+        "ms": 79.66
+      },
+      {
+        "image": "ai/test_images/Healthy/3.jpg",
+        "expected": "Healthy",
+        "summary": {
+          "label": "Healthy",
+          "confidence": 0.9432
+        },
+        "detections": 1,
+        "ms": 78.83
+      },
+      {
+        "image": "ai/test_images/Late Blight/1.jpg",
+        "expected": "Late Blight",
+        "summary": {
+          "label": "Late Blight",
+          "confidence": 0.9596
+        },
+        "detections": 1,
+        "ms": 79.1
+      },
+      {
+        "image": "ai/test_images/Late Blight/2.jpg",
+        "expected": "Late Blight",
+        "summary": {
+          "label": "Late Blight",
+          "confidence": 0.9659
+        },
+        "detections": 1,
+        "ms": 78.71
+      },
+      {
+        "image": "ai/test_images/Late Blight/3.jpg",
+        "expected": "Late Blight",
+        "summary": {
+          "label": "Late Blight",
+          "confidence": 0.9726
+        },
+        "detections": 1,
+        "ms": 70.22
+      },
+      {
+        "image": "ai/test_images/Yellow Leaf Curl Virus/1.jpg",
+        "expected": "Yellow Leaf Curl Virus",
+        "summary": {
+          "label": "Yellow Leaf Curl Virus",
+          "confidence": 0.9668
+        },
+        "detections": 1,
+        "ms": 69.01
+      },
+      {
+        "image": "ai/test_images/Yellow Leaf Curl Virus/2.jpg",
+        "expected": "Yellow Leaf Curl Virus",
+        "summary": {
+          "label": "Yellow Leaf Curl Virus",
+          "confidence": 0.9755
+        },
+        "detections": 1,
+        "ms": 68.72
+      },
+      {
+        "image": "ai/test_images/Yellow Leaf Curl Virus/3.jpg",
+        "expected": "Yellow Leaf Curl Virus",
+        "summary": {
+          "label": "Yellow Leaf Curl Virus",
+          "confidence": 0.9723
+        },
+        "detections": 1,
+        "ms": 77.21
+      }
+    ]
+  },
+  "limits": [
+    "Fifteen committed photos are smoke-test samples with expected labels inferred from their class directories; this is not held-out accuracy or mAP evaluation.",
+    "Inference timings are Apple M2 CPU measurements, not Raspberry Pi 5 or phone benchmarks.",
+    "Android TFLite metadata was inspected; Android inference was not run.",
+    "CoreML one-to-one outputs and ONNX one-to-many outputs can have different confidence values; numeric parity was checked only between matching PyTorch and ONNX raw heads."
+  ],
+  "images": [
+    {
+      "image": "ai/test_images/Bacterial Spot/1.jpg",
+      "expected": "Bacterial Spot",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.7365
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.7365
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.7365
+      },
+      "detections": {
+        "pytorch_native": 2,
+        "pytorch_raw": 2,
+        "onnx": 2
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 1.0728836059570312e-06,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 1429.97,
+        "pytorch_raw_inference": 138.96,
+        "onnx_inference": 166.43
+      }
+    },
+    {
+      "image": "ai/test_images/Bacterial Spot/2.jpg",
+      "expected": "Bacterial Spot",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.9216
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.9216
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.9216
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.000335693359375,
+      "raw_confidence_max_abs_error": 4.544854164123535e-06,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 186.23,
+        "pytorch_raw_inference": 203.65,
+        "onnx_inference": 306.62
+      }
+    },
+    {
+      "image": "ai/test_images/Bacterial Spot/3.jpg",
+      "expected": "Bacterial Spot",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.912
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.912
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Bacterial Spot",
+        "confidence": 0.912
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 4.947185516357422e-06,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 168.78,
+        "pytorch_raw_inference": 135.71,
+        "onnx_inference": 199.88
+      }
+    },
+    {
+      "image": "ai/test_images/Early Blight/1.jpg",
+      "expected": "Early Blight",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.9013
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.9013
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.9013
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 1.6391277313232422e-05,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 172.18,
+        "pytorch_raw_inference": 132.18,
+        "onnx_inference": 199.8
+      }
+    },
+    {
+      "image": "ai/test_images/Early Blight/2.jpg",
+      "expected": "Early Blight",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.8786
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.8786
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.8786
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.00042724609375,
+      "raw_confidence_max_abs_error": 4.76837158203125e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 188.57,
+        "pytorch_raw_inference": 130.49,
+        "onnx_inference": 222.28
+      }
+    },
+    {
+      "image": "ai/test_images/Early Blight/3.jpg",
+      "expected": "Early Blight",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.9228
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.9228
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Early Blight",
+        "confidence": 0.9228
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.000274658203125,
+      "raw_confidence_max_abs_error": 2.384185791015625e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 190.09,
+        "pytorch_raw_inference": 126.49,
+        "onnx_inference": 201.75
+      }
+    },
+    {
+      "image": "ai/test_images/Healthy/1.jpg",
+      "expected": "Healthy",
+      "pytorch_native": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9072
+      },
+      "pytorch_raw": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9072
+      },
+      "pi_onnx": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9072
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.000335693359375,
+      "raw_confidence_max_abs_error": 4.76837158203125e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 215.89,
+        "pytorch_raw_inference": 140.9,
+        "onnx_inference": 325.0
+      }
+    },
+    {
+      "image": "ai/test_images/Healthy/2.jpg",
+      "expected": "Healthy",
+      "pytorch_native": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9082
+      },
+      "pytorch_raw": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9082
+      },
+      "pi_onnx": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9082
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.00042724609375,
+      "raw_confidence_max_abs_error": 1.8775463104248047e-06,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 160.5,
+        "pytorch_raw_inference": 140.89,
+        "onnx_inference": 345.72
+      }
+    },
+    {
+      "image": "ai/test_images/Healthy/3.jpg",
+      "expected": "Healthy",
+      "pytorch_native": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9079
+      },
+      "pytorch_raw": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9079
+      },
+      "pi_onnx": {
+        "status": "healthy",
+        "label": "Healthy",
+        "confidence": 0.9079
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 4.5299530029296875e-06,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 163.26,
+        "pytorch_raw_inference": 122.63,
+        "onnx_inference": 190.42
+      }
+    },
+    {
+      "image": "ai/test_images/Late Blight/1.jpg",
+      "expected": "Late Blight",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.8752
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.8752
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.8752
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 2.600252628326416e-06,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 144.78,
+        "pytorch_raw_inference": 129.01,
+        "onnx_inference": 197.29
+      }
+    },
+    {
+      "image": "ai/test_images/Late Blight/2.jpg",
+      "expected": "Late Blight",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.9232
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.9232
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.9232
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 7.748603820800781e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 176.86,
+        "pytorch_raw_inference": 126.26,
+        "onnx_inference": 191.04
+      }
+    },
+    {
+      "image": "ai/test_images/Late Blight/3.jpg",
+      "expected": "Late Blight",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.9291
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.9291
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Late Blight",
+        "confidence": 0.9291
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.00030517578125,
+      "raw_confidence_max_abs_error": 2.980232238769531e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 148.58,
+        "pytorch_raw_inference": 131.8,
+        "onnx_inference": 197.42
+      }
+    },
+    {
+      "image": "ai/test_images/Yellow Leaf Curl Virus/1.jpg",
+      "expected": "Yellow Leaf Curl Virus",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9267
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9267
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9267
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.00042724609375,
+      "raw_confidence_max_abs_error": 2.384185791015625e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 168.77,
+        "pytorch_raw_inference": 131.4,
+        "onnx_inference": 202.28
+      }
+    },
+    {
+      "image": "ai/test_images/Yellow Leaf Curl Virus/2.jpg",
+      "expected": "Yellow Leaf Curl Virus",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9336
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9336
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9336
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.000274658203125,
+      "raw_confidence_max_abs_error": 2.384185791015625e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 194.59,
+        "pytorch_raw_inference": 127.38,
+        "onnx_inference": 220.97
+      }
+    },
+    {
+      "image": "ai/test_images/Yellow Leaf Curl Virus/3.jpg",
+      "expected": "Yellow Leaf Curl Virus",
+      "pytorch_native": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9371
+      },
+      "pytorch_raw": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9371
+      },
+      "pi_onnx": {
+        "status": "disease",
+        "label": "Yellow Leaf Curl Virus",
+        "confidence": 0.9371
+      },
+      "detections": {
+        "pytorch_native": 1,
+        "pytorch_raw": 1,
+        "onnx": 1
+      },
+      "raw_output_max_abs_error": 0.0003662109375,
+      "raw_confidence_max_abs_error": 2.980232238769531e-07,
+      "box_pixel_max_delta": 0,
+      "ms": {
+        "pytorch_native_including_preprocess": 204.62,
+        "pytorch_raw_inference": 120.16,
+        "onnx_inference": 199.67
+      }
+    }
+  ],
+  "runtime": {
+    "ultralytics": "8.4.236",
+    "torch": "2.15.0",
+    "numpy": "2.3.5",
+    "onnxruntime": "1.32.0",
+    "host": "Apple M2 CPU, not Raspberry Pi",
+    "coremltools": "9.0"
+  }
+}

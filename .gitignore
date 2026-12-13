@@ -39,6 +39,7 @@ __pycache__/
 *.tflite
 *.mlpackage/
 *.mlpackage.zip
+ai/models/weights/*.zip
 .demo/
 ai/dataset/
 ai/runs/

@@ -17,8 +17,8 @@ ultralytics>=8.4.142
 # Computer vision utilities
 opencv-python>=4.9.0
 
-# Numerical computing (ultralytics installs this, pinned for clarity)
-numpy>=1.24.0
+# Core ML export requires NumPy <=2.3.5; newer scalar casts break conversion.
+numpy>=1.24.0,<=2.3.5
 
 # Image handling
 Pillow>=10.0.0

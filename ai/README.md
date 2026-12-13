@@ -72,6 +72,11 @@ pip install -r requirements.txt
 This installs PyTorch, Ultralytics YOLO, OpenCV, and Gradio. It will take a
 couple of minutes the first time (PyTorch alone is ~120 MB).
 
+For iOS Core ML export, keep NumPy at **2.3.5 or earlier** as constrained in
+`requirements.txt`. Export was validated on macOS with Ultralytics 8.4.236,
+PyTorch 2.15.0 and coremltools 9.0. NumPy 2.5.5 failed during scalar conversion.
+The ONNX exporter defaults to opset 17 for the Pi runtime.
+
 ---
 
 ### Step 5 — Get the model weights file ⚠️

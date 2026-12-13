@@ -15,6 +15,59 @@ before the project demo. Read sections 1–3 first; section 4 is the work, in or
 
 ---
 
+## Live setup update: 13 December 2026
+
+The owner supplied the trained checkpoint, Android model and AI keys after the
+code-only work below. The following checks have now actually run locally:
+
+| Check | Result |
+| --- | --- |
+| Trained model | YOLO26s; five expected tomato classes; 640px input |
+| Pi ONNX export | Static input, opset 17 / IR 8; 15/15 sample labels matched |
+| iOS Core ML | Exported archive compiled and inferred on Mac CPU; 15/15 sample labels matched |
+| Android TFLite | Supplied file and class metadata verified; device inference pending |
+| Native iOS build | Reached Xcode compilation; stopped when free disk fell below 600 MiB; no completed build |
+| Dedicated demo seed | Dry run and transaction commit: 20 finds, 2,041 simulated readings |
+| Real MongoDB transaction test | Passed preservation, repeated seeding and rollback checks |
+| Pi tests with supplied model | 161 passed; no skips |
+| Backend / tooling checks | 56 backend passed plus separate transaction test; 13 tooling and 9 Core ML packaging tests passed |
+| Local backend acceptance | All 12 checks passed, including weather and English/Hindi/Marathi tool calls |
+| Robot scan transport | Authenticated scan command, successful result, Socket.IO detection event, annotated JPEG and map location verified |
+| Groq provider | Key/catalog access and live assistant tool round trips succeeded |
+| Gemini provider | Catalog request returned HTTP 403; fallback access remains unresolved |
+
+The fifteen class-folder photos are smoke-test samples, not a held-out accuracy
+benchmark. Matching-head PyTorch/ONNX confidence error was at most `1.64e-5`, with
+zero rounded box-pixel difference. Core ML uses the one-to-one head and ONNX the
+one-to-many head, so their confidence values can differ. Timings were measured on
+Apple M2 CPU, not Raspberry Pi 5 or phones. See [model-validation.json](model-validation.json).
+
+Private local files now include `backend/.env.demo` and `pi/.env.demo`. The local
+rehearsal uses `http://127.0.0.1:5001`, the dedicated `agribot_demo` database on a
+local replica set at port 27018, the photo-folder camera and a simulated route.
+Drive, arm, ESP32 and BLE are disabled. Seeded and live sample sensor readings
+remain labeled as simulated. Trained models and credentials remain ignored. The interrupted iOS build
+outputs and iOS SDK cache downloaded by that attempt were removed, restoring
+about 2 GiB of free disk. The generated CocoaPods/Swift package integration is
+retained; a fresh native build still needs SDK downloads and more free disk.
+Original `backend/.env` was preserved. Redacted local acceptance and socket evidence
+are in ignored `.demo/local-backend-check.json` and `.demo/scan-evidence.json`. The supplied `best.pt.zip` was already a
+PyTorch checkpoint internally; an unchanged copy was saved as `best.pt`.
+
+The public backend `https://agribot-egl8.onrender.com` was checked again: health
+returned HTTP 200, but `/api/farm`, `/api/assistant/chat` and `/api/robot/track`
+still returned HTTP 404 / "Endpoint not found." The URL supplies no deployment
+access. Render access and a hosted MongoDB connection remain needed for a public
+demo deployment; the supplied MongoDB URI points to a local machine.
+
+Remaining acceptance work: hosted deployment, Android release/device verification,
+iOS build/signing/installation and native Lens/voice checks, and physical Pi camera,
+sensors and robot commissioning. Do not treat the local rehearsal as physical
+hardware acceptance. The historical snapshot and earlier deferred-check table
+below are retained for context.
+
+---
+
 ## Execution update: 13 December 2026
 
 The sections below originally describe the 11 December snapshot. The code-only
