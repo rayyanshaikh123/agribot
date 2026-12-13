@@ -3,7 +3,7 @@
 /// The Pi reports a status per sensor (GET /sensors `status`, and the same map
 /// as `sensorStatus` in its heartbeat): ok / stale = measured; simulated =
 /// SENSOR_DEMO_MODE or SIMULATE_SENSORS data; placeholder = stand-in value for a
-/// sensor that is not installed; uncalibrated = pH voltage without calibration.
+/// sensor that is not installed. pH shows no label (estimate or calibrated alike).
 /// Keys: dht22 (temperature + humidity), rainfall, ph.
 library;
 
@@ -12,7 +12,6 @@ library;
 String? readingBadge(String? status) => switch (status) {
       'simulated' => 'Simulated',
       'placeholder' => 'Placeholder',
-      'uncalibrated' => 'Uncalibrated',
       'weather' => 'Weather',
       _ => null,
     };
@@ -31,7 +30,6 @@ String? sensorNotice(Map<String, String> status) {
   if (status['dht22'] == 'simulated') parts.add('Temperature and humidity are simulated (demo mode), not measured.');
   if (status['rainfall'] == 'simulated') parts.add('Rain is simulated.');
   if (status['dht22'] == 'weather') parts.add('Temperature and humidity are the local weather: the DHT22 sensor is not responding.');
-  if (status['ph'] == 'uncalibrated') parts.add('Soil pH is an uncalibrated estimate.');
   return parts.isEmpty ? null : parts.join(' ');
 }
 
@@ -64,4 +62,4 @@ Map<String, String> dashboardSensorStatus(String? dashboardStatus, Map<String, S
 bool readingsAreSample(String? dashboardStatus, Map<String, String> sensorStatus, {bool demoMode = false}) =>
     seededReadings(dashboardStatus) || demoMode ||
     dashboardSensorStatus(dashboardStatus, sensorStatus, demoMode: demoMode).values
-        .any((status) => const ['simulated', 'placeholder', 'uncalibrated'].contains(status));
+        .any((status) => const ['simulated', 'placeholder'].contains(status));

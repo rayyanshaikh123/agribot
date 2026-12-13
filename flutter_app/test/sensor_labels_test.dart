@@ -6,14 +6,14 @@ void main() {
   group('sensor labels', () {
     const demo = {'dht22': 'simulated', 'rainfall': 'ok', 'ph': 'uncalibrated'};
 
-    test('badges mark simulated, placeholder and uncalibrated values only', () {
+    test('badges mark simulated and placeholder values; pH has no uncalibrated label', () {
       final badges = metricBadges(demo);
       expect(badges['temperature'], 'Simulated');
       expect(badges['humidity'], 'Simulated');
       expect(badges.containsKey('soilMoisture'), isFalse);
       expect(badges['rainfall'], isNull);
-      expect(badges['ph'], 'Uncalibrated');
-      expect(readingBadge('uncalibrated'), 'Uncalibrated');
+      expect(badges['ph'], isNull);
+      expect(readingBadge('uncalibrated'), isNull);
       expect(readingBadge('ok'), isNull);
       expect(readingBadge('stale'), isNull);
       expect(readingBadge(null), isNull);
@@ -22,7 +22,7 @@ void main() {
     test('notice explains demo data and is absent for real readings', () {
       final notice = sensorNotice(demo)!;
       expect(notice, contains('simulated'));
-      expect(notice, contains('pH is an uncalibrated estimate'));
+      expect(notice, isNot(contains('uncalibrated')));
       expect(sensorNotice({'dht22': 'ok', 'rainfall': 'ok', 'ph': 'ok'}), isNull);
       expect(sensorNotice(const {}), isNull);
     });
@@ -33,6 +33,7 @@ void main() {
       expect(metricBadges(status).values.every((value) => value == 'Simulated'), isTrue);
       expect(readingsAreSample('demo: simulated seed readings', const {}), isTrue);
       expect(readingsAreSample('online', live), isFalse);
+      expect(readingsAreSample('online', {...live, 'ph': 'uncalibrated'}), isFalse); // pH estimate counts as a reading
     });
 
     test('climate demo marks only climate and keeps calibrated pH', () {
