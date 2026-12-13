@@ -59,6 +59,7 @@ class AgriBot:
         self.arm = Arm(config, self.esp32, self.ph)  # independent of the wheels
         weather = Weather(config.latitude, config.longitude) if config.weather_fallback else None
         self.sensors = SensorHub(config, ph=self.ph, link=self.esp32, weather=weather)
+        self._legacy_soil = None  # set when an old backend still requires soilMoisture
         self.detector = Detector(config)
         self.camera = Camera(config)
         self.wifi = WifiManager(config.wifi_interface)
@@ -173,8 +174,20 @@ class AgriBot:
             "robot": {"status": DEMO_ROBOT_STATUS if demo else "online"},
             "location": self.location(),
         }
+        if self._legacy_soil and "soilMoisture" not in sensors:
+            sensors["soilMoisture"] = self._legacy_soil
         try:
-            self.backend.request("POST", "/api/robot/data", payload, timeout=30)
+            try:
+                self.backend.request("POST", "/api/robot/data", payload, timeout=30)
+            except BackendError as error:
+                # A backend deployed before soil moisture became optional rejects the
+                # reading; resend it with the soil placeholder (not shown in the app).
+                if "soilMoisture must be a number" not in str(error) or "soilMoisture" in sensors:
+                    raise
+                self._legacy_soil = self.cfg.soil_placeholder if self.cfg.soil_placeholder is not None else 48.0
+                print(f"[sensors] Backend still requires soilMoisture (old deployment): sending placeholder {self._legacy_soil:g} %; redeploy the backend to stop this")
+                sensors["soilMoisture"] = self._legacy_soil
+                self.backend.request("POST", "/api/robot/data", payload, timeout=30)
         except BackendError as error:
             self.publish_state = {"ok": False, "at": at, "blockedBy": [], "labels": labels, "error": str(error)}
             raise

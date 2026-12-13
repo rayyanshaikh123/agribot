@@ -138,6 +138,43 @@ class DemoServiceTests(unittest.TestCase):
             bot.publish_reading()
         return bot, sent[0]
 
+    def test_old_backend_requiring_soil_gets_the_placeholder(self):
+        from agribot.backend import BackendError
+        from test_http_api import build_bot
+
+        bot = build_bot({"RAIN_ENABLED": "true", **DEMO})
+        bot.sensors._rain = Pin()
+        bot.sensors.poll()
+        sent = []
+
+        def old_backend(method, path, body=None, timeout=10):
+            sent.append(dict(body["sensors"]))
+            if "soilMoisture" not in body["sensors"]:
+                raise BackendError("HTTP 400: sensors.soilMoisture must be a number.")
+            return {}
+
+        with mock.patch.object(bot.backend, "request", side_effect=old_backend):
+            bot.publish_reading()
+            self.assertTrue(bot.publish_state["ok"])
+            bot.publish_reading()  # remembered: one request from now on
+        self.assertEqual(len(sent), 3)
+        self.assertNotIn("soilMoisture", sent[0])
+        self.assertEqual(sent[1]["soilMoisture"], 48)
+        self.assertEqual(sent[2]["soilMoisture"], 48)
+
+    def test_other_backend_errors_are_not_retried(self):
+        from agribot.backend import BackendError
+        from test_http_api import build_bot
+
+        bot = build_bot({"RAIN_ENABLED": "true", **DEMO})
+        bot.sensors._rain = Pin()
+        bot.sensors.poll()
+        with mock.patch.object(bot.backend, "request", side_effect=BackendError("HTTP 401: bad key")) as request:
+            with self.assertRaises(BackendError):
+                bot.publish_reading()
+        self.assertEqual(request.call_count, 1)
+        self.assertFalse(bot.publish_state["ok"])
+
     def test_published_payload_keeps_contract_and_marks_demo(self):
         bot, (path, body) = self._published(DEMO)
         self.assertEqual(path, "/api/robot/data")
