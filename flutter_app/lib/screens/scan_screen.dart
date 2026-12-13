@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../models/robot.dart';
 import '../state/robot_controller.dart';
 import '../widgets/common.dart';
+import 'drive_screen.dart';
 import 'scan_image.dart';
 
 const _statusText = {'healthy': 'Healthy crop', 'disease': 'Disease detected', 'none': 'No leaves found'};
@@ -81,7 +82,7 @@ class _ScanScreenState extends State<ScanScreen> {
           ? 'Connect AgriBot to the network from the Robot tab to scan.'
           : !cameraReady
               ? 'Attach a camera and copy best.onnx to the Pi to enable scans.'
-              : 'Captures a photo with the robot camera and checks it for 4 tomato diseases.',
+              : 'Watch the robot camera live, drive up to a leaf and tap Snap & detect to check it for 4 tomato diseases.',
     };
     final info = scan == null ? null : kDiseaseInfo[scan.label];
 
@@ -142,10 +143,9 @@ class _ScanScreenState extends State<ScanScreen> {
             ),
           const SizedBox(height: 18),
           PrimaryButton(
-            label: command.phase == CommandPhase.pending ? 'Scanning…' : 'Scan leaves now',
-            icon: Icons.center_focus_strong,
-            loading: command.phase == CommandPhase.pending,
-            onPressed: canScan ? () => robot.runCommand('scan') : null,
+            label: 'Open live camera',
+            icon: Icons.videocam_outlined,
+            onPressed: canScan ? () => DriveScreen.open(context) : null,
           ),
           const SizedBox(height: 10),
           Text(helper, textAlign: TextAlign.center, style: AgriText.small.copyWith(color: command.phase == CommandPhase.failed ? AgriColors.error : null)),

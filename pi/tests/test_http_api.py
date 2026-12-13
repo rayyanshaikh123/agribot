@@ -179,6 +179,28 @@ class HttpApiTests(unittest.TestCase):
         status, body = self.json_call("POST", "/vision/scan")
         self.assertEqual(status, 503)
 
+    def test_live_snap_scans_the_frame_being_shown(self):
+        """App "Snap & detect": /vision/scan?live=1 must not advance to the next photo."""
+        import numpy as np
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        advances = []
+
+        def capture(advance=True):
+            advances.append(advance)
+            return frame
+
+        with mock.patch.object(self.bot.camera, "capture", side_effect=capture), \
+                mock.patch.object(self.bot.detector, "detect", return_value=([], 5)), \
+                mock.patch.object(self.bot.detector, "annotate", side_effect=lambda image, detections: image):
+            status, body = self.json_call("POST", "/vision/scan?live=1")
+            self.assertEqual(status, 200, body)
+            self.assertEqual(body["data"]["source"], "live")
+            status, body = self.json_call("POST", "/vision/scan")
+            self.assertEqual(status, 200, body)
+            self.assertEqual(body["data"]["source"], "camera")
+        self.assertEqual(advances, [False, True])
+
     def test_heartbeat_payload_is_json_and_stable(self):
         first = json.dumps(self.bot.status(), sort_keys=True)
         second = json.dumps(self.bot.status(), sort_keys=True)

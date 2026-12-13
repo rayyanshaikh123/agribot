@@ -8,12 +8,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../core/arm_controls.dart';
+import '../core/crop_advice.dart';
 import '../core/sensor_labels.dart';
 import '../core/theme.dart';
 import '../services/pi_client.dart';
 import '../state/ble_controller.dart';
 import '../state/robot_controller.dart';
 import '../widgets/common.dart';
+import 'scan_screen.dart';
 
 /// Full-screen remote control: live camera behind, sensor chips on top,
 /// arm panel and joystick + stop at the bottom. Talks to the Pi directly over Wi-Fi.
@@ -60,6 +62,7 @@ class _DriveScreenState extends State<DriveScreen> {
 
   Timer? _driveTimer, _sensorTimer;
   int _failures = 0; // consecutive status polls that could not reach the robot
+  bool _snapping = false; // a Snap & detect is running on the robot
   bool _alive = true;
 
   static const _storage = FlutterSecureStorage();
@@ -183,6 +186,58 @@ class _DriveScreenState extends State<DriveScreen> {
       _inFlight = false;
     }
   }
+
+  /// Snap & detect: run the disease model on what the live view shows now.
+  Future<void> _snap() async {
+    final pi = _pi;
+    if (pi == null || _snapping) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _snapping = true);
+    try {
+      final result = await pi.snapScan();
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AgriColors.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(34))),
+        builder: (_) => _SnapResultSheet(result: result, image: pi.latestScanImage()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Scan failed: ${e.toString().replaceFirst('Exception: ', '')}')));
+    } finally {
+      if (mounted) setState(() => _snapping = false);
+    }
+  }
+
+  /// Camera shutter over the live view.
+  Widget _snapButton() => Semantics(
+        button: true,
+        label: 'Snap and detect disease',
+        child: GestureDetector(
+          onTap: _pi == null || _snapping ? null : _snap,
+          child: _Glass(
+            radius: 24,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: AgriColors.mint, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                  child: _snapping
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: AgriColors.forest))
+                      : const Icon(Icons.center_focus_strong, color: AgriColors.forest, size: 22),
+                ),
+                const SizedBox(width: 8),
+                Text(_snapping ? 'Detecting…' : 'Snap & detect', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        ),
+      );
 
   void _emergencyStop() {
     HapticFeedback.heavyImpact();
@@ -443,6 +498,10 @@ class _DriveScreenState extends State<DriveScreen> {
                 if (_gamepad != null) ...[
                   const SizedBox(height: 8),
                   _GlassNote(icon: Icons.sports_esports, text: _gamepad!),
+                ],
+                if (_pi != null && _frame != null && !unreachable) ...[
+                  const SizedBox(height: 10),
+                  Align(alignment: Alignment.centerRight, child: _snapButton()),
                 ],
                 const Spacer(),
                 if (unreachable) ...[
@@ -927,4 +986,85 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Result of Snap & detect: the annotated photo, the verdict and the first steps.
+class _SnapResultSheet extends StatelessWidget {
+  const _SnapResultSheet({required this.result, required this.image});
+  final Map<String, dynamic> result;
+  final Future<Uint8List> image;
+
+  static const _statusText = {'healthy': 'Healthy crop', 'disease': 'Disease detected', 'none': 'No leaves found'};
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = Map<String, dynamic>.from((result['summary'] as Map?) ?? const {});
+    final status = summary['status'] as String? ?? 'none';
+    final label = summary['label'] as String? ?? '';
+    final confidence = (summary['confidence'] as num?)?.toDouble() ?? 0;
+    final info = kDiseaseInfo[label];
+    final ms = result['inferenceMs'];
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _SheetHeader(
+            title: status == 'none' ? 'No leaves found' : label,
+            subtitle: status == 'none'
+                ? 'Move closer and fill the view with tomato leaves, then snap again.'
+                : '${_statusText[status] ?? ''}${confidence > 0 ? ', ${(confidence * 100).round()}% confidence' : ''}${ms is num ? ', checked in $ms ms on the robot' : ''}.',
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: AspectRatio(
+              aspectRatio: 4 / 3,
+              child: FutureBuilder<Uint8List>(
+                future: image,
+                builder: (context, snap) => snap.hasData
+                    ? Image.memory(snap.data!, fit: BoxFit.cover)
+                    : ColoredBox(
+                        color: AgriColors.mint,
+                        child: Center(
+                          child: snap.hasError
+                              ? const Icon(Icons.image_not_supported_outlined, color: AgriColors.primary)
+                              : const CircularProgressIndicator(color: AgriColors.primary),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          if (info != null && status != 'none') ...[
+            const SizedBox(height: 12),
+            for (final a in info.actions.take(2))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Icon(Icons.check_circle, color: AgriColors.primary, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(a, style: const TextStyle(fontSize: 14, height: 1.4))),
+                ]),
+              ),
+          ],
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(child: PrimaryButton(light: true, label: 'Keep driving', onPressed: () => Navigator.pop(context))),
+            const SizedBox(width: 10),
+            Expanded(
+              child: PrimaryButton(
+                label: 'All scans',
+                icon: Icons.history,
+                onPressed: () {
+                  final navigator = Navigator.of(context); // the sheet's context is gone after pop
+                  navigator.pop();
+                  navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: ScanScreen())));
+                },
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
 }

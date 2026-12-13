@@ -180,9 +180,16 @@ class AgriBot:
         self.publish_state = {"ok": True, "at": at, "blockedBy": [], "labels": labels, "error": None}
         return self.sensors.read_all()
 
-    def scan(self, image=None, source="camera", publish=True):
+    def scan(self, image=None, source="camera", publish=True, live=False):
+        """Detect diseases in [image], or in a new camera capture.
+
+        live=True is the app's "Snap & detect" on the live view: a full-quality
+        capture of what is on screen (with CAMERA=folder, the photo being shown
+        rather than the next one)."""
         if image is None:
-            image = self.camera.capture()
+            image = self.camera.capture(advance=not live)
+            if live:
+                source = "live"
         location = self.location()  # where the leaf was, before the model's time passes
         detections, elapsed = self.detector.detect(image)
         annotated = self.detector.annotate(image, detections)
@@ -381,7 +388,7 @@ def make_handler(bot):
                 bot.emergency_stop("HTTP /stop")
                 return self._send(200, {"success": True, "data": {"drive": bot.drive.state(), "arm": bot.arm.state(include_firmware=False)}})
             if post and path == "/vision/scan":
-                return self._send(200, {"success": True, "data": bot.scan()})
+                return self._send(200, {"success": True, "data": bot.scan(live="live=1" in self.path)})
             if post and path == "/vision/detect":
                 length = int(self.headers.get("Content-Length") or 0)
                 if not 0 < length <= 15_000_000:

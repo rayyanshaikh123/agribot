@@ -31,6 +31,19 @@ class PiClient {
 
   Future<Map<String, dynamic>> stop() => _post('/drive/stop', {});
 
+  /// "Snap & detect": the robot captures what the live view shows (full quality),
+  /// runs the disease model and saves the result to the backend like any scan.
+  Future<Map<String, dynamic>> snapScan() async => _data(await _http
+      .post(Uri.parse('$base/vision/scan?live=1'), headers: {'Content-Type': 'application/json'}, body: '{}')
+      .timeout(const Duration(seconds: 60)));
+
+  /// The last scan's photo with detection boxes drawn on it.
+  Future<Uint8List> latestScanImage() async {
+    final res = await _http.get(Uri.parse('$base/vision/latest.jpg')).timeout(const Duration(seconds: 6));
+    if (res.statusCode != 200) throw Exception(_message(res) ?? 'No scan image');
+    return res.bodyBytes;
+  }
+
   /// Arm state (mode, controls.appControl, controls.nudgeAllowed, ...). Throws on Pis without arm support.
   Future<Map<String, dynamic>> arm() async => _data(await _http.get(Uri.parse('$base/arm')).timeout(const Duration(seconds: 3)));
 

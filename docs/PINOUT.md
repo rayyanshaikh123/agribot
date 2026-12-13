@@ -54,6 +54,8 @@ This suits a 4-wheel robot with skid steering. Wire the two left motors in paral
 | OUT1 / OUT2 | Left motors | — | — | Swap the wires if the left side runs backwards |
 | OUT3 / OUT4 | Right motors | — | — | Swap the wires if the right side runs backwards |
 
+> **As wired on the current robot (13 Dec 2026):** the two L298N channels drive the opposite sides to this table and the IN3/IN4 side runs reversed. Rather than rewiring, `/etc/agribot.env` remaps them: `MOTOR_LEFT_FORWARD_PIN=26`, `MOTOR_LEFT_BACKWARD_PIN=16`, `MOTOR_LEFT_ENABLE_PIN=13`, `MOTOR_RIGHT_FORWARD_PIN=5`, `MOTOR_RIGHT_BACKWARD_PIN=6`, `MOTOR_RIGHT_ENABLE_PIN=12`. Symptom without it: joystick right drives forward, forward turns left, back turns right.
+
 The L298N treats any input above 2.3 V as HIGH, so the Pi's 3.3 V signals drive it directly with no level shifter.
 
 | IN1 | IN2 | ENA | Left side |
